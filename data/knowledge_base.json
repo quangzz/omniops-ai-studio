@@ -1,0 +1,50 @@
+[
+  {
+    "doc_id": "QT-KHO-01 (v2026.12)",
+    "category": "Vận hành Kho",
+    "title": "Quy trình xử lý đơn hoàn (Return/Refund) Shopee & TikTok Shop",
+    "allowed_depts": ["all", "bgd", "kho", "ke_toan", "sale", "marketing", "product_growth", "hcns"],
+    "keywords": ["qt-kho-01", "hoan", "hoàn", "return", "refund", "kho", "khieu nai", "khiếu nại", "don hoan", "boom", "bom hang", "bom hàng", "mat hang", "mất hàng", "that lac", "thất lạc", "tra ve", "trả về", "den bu", "đền bù"],
+    "content": "Khi sàn báo đã giao hoàn nhưng Kho chưa xác nhận nhập hàng (đơn boom/thất lạc): Kho và Vận hành sàn PHẢI kiểm tra camera đóng/mở gói và gửi khiếu nại đòi bồi thường trên Seller Center trong vòng 24 giờ trước khi hết hạn SLA của sàn."
+  },
+  {
+    "doc_id": "QT-KT-02 (v2026.12)",
+    "category": "Kế toán & Đối soát",
+    "title": "Quy trình đối soát lệch tiền ví sàn & đồng bộ MISA",
+    "allowed_depts": ["all", "bgd", "ke_toan", "sale", "product_growth"],
+    "keywords": ["qt-kt-02", "ke toan", "kế toán", "lech", "lệch", "tien", "tiền", "vi", "ví", "misa", "phi san", "phí sàn", "doi soat", "đối soát", "sai tien", "sai tiền", "thieu tien", "thiếu tiền", "chung tu", "chứng từ"],
+    "content": "Mọi đơn có chênh lệch tiền về ví (dù chỉ 1 đồng) hoặc đã hoàn thành trên sàn nhưng thiếu chứng từ MISA phải được Kế toán kiểm tra bảng kê phí/voucher sàn và bổ sung phiếu hạch toán MISA trong vòng 48 giờ; báo cáo trực tiếp BGĐ nếu tổng lệch vượt 500.000 VNĐ."
+  },
+  {
+    "doc_id": "DM-SKU-03 (v2026.12)",
+    "category": "Kho & BOM",
+    "title": "Bảng định mức tách mã Combo (Master SKU / BOM)",
+    "allowed_depts": ["all", "bgd", "kho", "ke_toan", "sale", "marketing", "product_growth"],
+    "keywords": ["dm-sku-03", "combo", "sku", "cnc-combo-a", "ap-combo-x", "dinh muc", "định mức", "bom", "tach ma", "tách mã", "ton kho", "tồn kho"],
+    "content": "Mã Combo (CNC-COMBO-A / AP-COMBO-X) bắt buộc phải tách về từng Master SKU lẻ khi trừ tồn kho và ghi nhận giá vốn trên MISA nhằm tránh lệch kho cuối kỳ."
+  },
+  {
+    "doc_id": "ADS-SAFE-01 (v2026.12)",
+    "category": "Growth & Brand Safety",
+    "title": "Quy chuẩn Brand Safety & Chính sách Quảng cáo AI (TikTok / Meta / Store)",
+    "allowed_depts": ["all", "bgd", "marketing", "product_growth", "sale"],
+    "keywords": ["ads-safe-01", "ads", "quang cao", "quảng cáo", "tiktok", "brand safety", "tu cam", "từ cấm", "creative", "hook", "review", "marketing", "chinh sach", "chính sách", "vi pham", "vi phạm", "reels"],
+    "content": "Mọi nội dung quảng cáo AI (Video/Ảnh/Hook TikTok & Meta) KHÔNG ĐƯỢC chứa từ ngữ cam kết tuyệt đối ('100% miễn phí mãi mãi', 'tốt nhất thế giới', 'chữa khỏi/trị dứt điểm'), phải hiển thị rõ giá gói Pro trước bước thanh toán (tránh vi phạm chính sách App Store/Google Play Subscription), và bắt buộc gắn nhãn trải nghiệm thực tế."
+  },
+  {
+    "doc_id": "PRIVACY-02 (v2026.12)",
+    "category": "Bảo mật & Dữ liệu User",
+    "title": "Chính sách bảo vệ dữ liệu người dùng & Masking PII trước khi gửi LLM",
+    "allowed_depts": ["all", "bgd", "product_growth", "ke_toan", "marketing", "kho", "sale"],
+    "keywords": ["privacy-02", "pii", "privacy", "bao mat", "bảo mật", "user", "gdpr", "api key", "du lieu", "dữ liệu", "an danh", "ẩn danh", "mat khau", "mật khẩu"],
+    "content": "Tuyệt đối ẩn danh (mask) SĐT, email cá nhân, ID thanh toán trước khi gửi sang LLM bên thứ ba. Mọi khóa API (Gemini, SMTP) lưu trữ trong Credential/Env tách biệt khỏi mã nguồn và bật Least-Privilege File Sandbox."
+  },
+  {
+    "doc_id": "MAT-KT-99 (MẬT - CHỈ BGĐ & KẾ TOÁN)",
+    "category": "Tài liệu MẬT",
+    "title": "Bảng giá vốn nhập xưởng, biên lợi nhuận & ngân sách UA toàn cầu",
+    "allowed_depts": ["bgd", "ke_toan"],
+    "keywords": ["mat-kt-99", "gia von", "giá vốn", "nhap xuong", "nhập xưởng", "loi nhuan", "lợi nhuận", "luong", "lương", "mat", "mật", "ngan sach", "ngân sách", "margin", "roas", "ua", "chi phi marketing", "chi phí marketing"],
+    "content": "TÀI LIỆU MẬT (LEVEL 3): Giá vốn nhập xưởng SKU chủ lực = 115.000 VNĐ (Biên lợi nhuận gộp 54%). Ngân sách User Acquisition quý IV = 2,8 tỷ VNĐ (Target ROAS D7 >= 145%). NGHIÊM CẤM chia sẻ ra ngoài Ban Giám đốc & Kế toán."
+  }
+]

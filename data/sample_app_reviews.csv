@@ -1,0 +1,19 @@
+review_id,platform,country,app_version,rating,category,comment,created_at
+RV-001,Google Play,US,2.4.1,1,Crash/Export,"App crashes every time I export a 4K AI video on Android 15. Lost my edit twice!",2026-11-28
+RV-002,App Store,US,2.4.1,5,AI Quality,"The AI Anime portrait filter is insane! My TikTok video got 120k views in one night.",2026-11-28
+RV-003,Google Play,BR,2.4.1,2,Pricing/UX,"Confusing trial screen — got charged yearly instead of weekly and cancel button is hard to find.",2026-11-28
+RV-004,App Store,VN,2.4.1,5,Templates,"Mẫu ghép ảnh AI và tách nền nhanh cực kỳ, làm video review sản phẩm tiết kiệm cả tiếng.",2026-11-29
+RV-005,Google Play,IN,2.4.1,2,Performance,"Render speed is way too slow on mid-range phones, waited 3 minutes for a 15s clip.",2026-11-29
+RV-006,App Store,JP,2.4.1,4,Feature Request,"Love the photo enhancer! Please add batch processing for 20 photos at once.",2026-11-29
+RV-007,Google Play,US,2.4.1,1,Watermark Bug,"I paid for Pro subscription but the watermark still appears on exported Reels!",2026-11-29
+RV-008,App Store,US,2.4.1,5,AI Quality,"Best AI headshot generator I have tried. Looks natural and works in 10 seconds.",2026-11-29
+RV-009,Google Play,VN,2.4.1,2,Performance,"Xuất video 4K hay bị đứng ở 95% trên máy Android, mong đội ngũ sửa sớm.",2026-11-29
+RV-010,App Store,UK,2.4.1,4,Feature Request,"Great viral templates. Would pay extra for direct auto-captioning in English and Spanish.",2026-11-30
+RV-011,Google Play,ID,2.4.1,1,Crash/Export,"Export failed error 502 after watching 2 rewarded ads. Very frustrating.",2026-11-30
+RV-012,App Store,VN,2.4.1,5,AI Quality,"Filter phục chế ảnh cũ siêu nét, gia đình mình ai cũng thích.",2026-11-30
+RV-013,Google Play,BR,2.4.1,2,Watermark Bug,"Purchased Pro monthly via Google Pay, receipt confirmed, still locked out of Pro templates.",2026-11-30
+RV-014,App Store,US,2.4.1,4,Templates,"Super intuitive editor. Adding trending TikTok audio sync would make it 10/10.",2026-11-30
+RV-015,Google Play,US,2.4.1,1,Pricing/UX,"Subscription pricing popup shows up before I can even test one free filter. Instant uninstall.",2026-11-30
+RV-016,App Store,KR,2.4.1,5,AI Quality,"AI Studio lighting mode makes product photos look like DSLR shots!",2026-12-01
+RV-017,Google Play,VN,2.4.1,3,Feature Request,"Ảnh đẹp nhưng cần thêm chế độ xuất hàng loạt cho shop bán hàng online.",2026-12-01
+RV-018,Google Play,IN,2.4.1,1,Crash/Export,"Freezes at 95% exporting 4K clip on Samsung Galaxy A54, please fix!",2026-12-01

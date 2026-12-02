@@ -1,0 +1,41 @@
+{
+  "id": "ErrMonCncMulti01",
+  "name": "Global Error Monitor - Canh bao loi Multi-Agent (Lark)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger-1",
+      "name": "Bat Moi Loi Workflow",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chuan hoa thong tin loi va in console.error chi tiet ra terminal/log\nconst err = $input.first().json;\nconst wfName = err.workflow?.name || 'Khong ro Workflow';\nconst nodeName = err.execution?.lastNodeExecuted || 'Khong ro Node';\nconst errMsg = err.execution?.error?.message || 'Loi khong xac dinh';\nconst errDesc = err.execution?.error?.description || '';\nconst execId = err.execution?.id || 'unknown';\nconst execUrl = err.execution?.url || '';\n\nconst payload = {\n  thoi_gian: new Date().toISOString(),\n  execution_id: execId,\n  workflow: wfName,\n  node_bi_loi: nodeName,\n  nguyen_nhan: errMsg,\n  chi_tiet: errDesc,\n  tin_nhan_lark: `[CANH BAO LOI N8N #${execId}]\\n- Luong: ${wfName}\\n- Node loi: ${nodeName}\\n- Ly do: ${errMsg}\\n- Chi tiet: ${errDesc}\\n- Link: ${execUrl}`\n};\n\nconsole.error('[DEBUG][ERROR_MONITOR]', JSON.stringify(payload));\nreturn [{ json: payload }];"
+      },
+      "id": "code-format-error-2",
+      "name": "Format Canh Bao Loi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Bat Moi Loi Workflow": {
+      "main": [
+        [
+          {
+            "node": "Format Canh Bao Loi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

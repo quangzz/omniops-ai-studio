@@ -1,0 +1,6 @@
+{
+    "updatedAt":  "2026-12-02T15:02:12+07:00",
+    "note":  "Public HTTPS tunnel endpoint for OmniOps AI Studio (auto-synced by local watchdog)",
+    "service":  "omniops-ai-studio",
+    "apiBaseUrl":  "https://attempts-istanbul-viewed-surplus.trycloudflare.com"
+}

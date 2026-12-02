@@ -1,0 +1,159 @@
+{
+  "id": "ReportPortalCnc1",
+  "name": "Cong Xuat Bao Cao HTML & Tai CSV (Active)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "xem-bao-cao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-view-html",
+      "webhookId": "a1b2c3d4-1111-4000-8000-000000000001",
+      "name": "Webhook_Xem_Bao_Cao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 160]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
+        "options": {}
+      },
+      "id": "read-html-file",
+      "name": "Doc_File_HTML",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [420, 160]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "data",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "resp-html",
+      "name": "Tra_Trang_Bao_Cao_HTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [680, 160]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "tai-bao-cao-csv",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-download-csv",
+      "webhookId": "a1b2c3d4-2222-4000-8000-000000000002",
+      "name": "Webhook_Tai_CSV",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 420]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+        "options": {
+          "fileName": "Bao_Cao_Van_Hanh_CNC.csv",
+          "mimeType": "text/csv; charset=utf-8"
+        }
+      },
+      "id": "read-csv-file",
+      "name": "Doc_File_CSV",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [420, 420]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "data",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/csv; charset=utf-8"
+              },
+              {
+                "name": "Content-Disposition",
+                "value": "attachment; filename=\"Bao_Cao_Van_Hanh_CNC.csv\""
+              }
+            ]
+          }
+        }
+      },
+      "id": "resp-csv",
+      "name": "Tra_File_CSV_Tai_Ve",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [680, 420]
+    }
+  ],
+  "connections": {
+    "Webhook_Xem_Bao_Cao": {
+      "main": [
+        [
+          {
+            "node": "Doc_File_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc_File_HTML": {
+      "main": [
+        [
+          {
+            "node": "Tra_Trang_Bao_Cao_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook_Tai_CSV": {
+      "main": [
+        [
+          {
+            "node": "Doc_File_CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc_File_CSV": {
+      "main": [
+        [
+          {
+            "node": "Tra_File_CSV_Tai_Ve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

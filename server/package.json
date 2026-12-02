@@ -1,0 +1,16 @@
+{
+  "name": "omniops-ai-studio-server",
+  "version": "2.0.0",
+  "description": "Backend API Gateway, Job Logger & Telemetry cho OmniOps AI Studio (n8n Multi-Agent)",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "nodemailer": "^6.9.16"
+  }
+}

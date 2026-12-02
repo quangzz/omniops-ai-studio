@@ -1,0 +1,42 @@
+[
+  {
+    "task_id": "CNC-001",
+    "phong_ban": "Ke toan",
+    "nguoi_phu_trach": "Lan Anh",
+    "ten_viec": "Doi soat vi Shopee thang 11 voi MISA",
+    "han_chot": "2026-11-29",
+    "trang_thai": "DANG_LAM"
+  },
+  {
+    "task_id": "CNC-002",
+    "phong_ban": "Kho",
+    "nguoi_phu_trach": "Minh Tuan",
+    "ten_viec": "Kiem dem nhap kho 12 don hoan TikTok Shop",
+    "han_chot": "2026-11-30",
+    "trang_thai": "CHUA_LAM"
+  },
+  {
+    "task_id": "CNC-003",
+    "phong_ban": "Marketing",
+    "nguoi_phu_trach": "Thu Ha",
+    "ten_viec": "Ra soat tu cam kich ban livestream 12/12",
+    "han_chot": "2026-12-03",
+    "trang_thai": "DANG_LAM"
+  },
+  {
+    "task_id": "CNC-004",
+    "phong_ban": "Sale",
+    "nguoi_phu_trach": "Hoang Nam",
+    "ten_viec": "Cap nhat bang gia combo thang 12 len Lark",
+    "han_chot": "2026-11-28",
+    "trang_thai": "HOAN_THANH"
+  },
+  {
+    "task_id": "CNC-005",
+    "phong_ban": "HCNS",
+    "nguoi_phu_trach": "Ngoc Mai",
+    "ten_viec": "Gui lich danh gia thu viec nhan su thang 11",
+    "han_chot": "2026-11-29",
+    "trang_thai": "CHUA_LAM"
+  }
+]

@@ -1,0 +1,567 @@
+{
+  "id": "MultiAgentApi001",
+  "name": "OmniOps AI Studio - Multi-Agent API (4 Sub-Agents + Dynamic CSV)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## OMNIOPS AI STUDIO — PRODUCTION MULTI-AGENT API\n- Endpoint: `POST /webhook/multi-agent-studio`\n- 4 Sub-Agents: `Data_Ops_Agent`, `Growth_Insight_Agent`, `RAG_Policy_Agent` (Server-Enforced RBAC), `Reporter_Critic_Agent`.\n- Resilience: Dual Gemini (`3.1-flash-lite` Primary + `3.8-flash` Fallback) + `Retry On Fail` + `Error Workflow`.",
+        "height": 220,
+        "width": 1240,
+        "color": 4
+      },
+      "id": "sticky-studio-header",
+      "name": "Ghi chu Kien truc Studio",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "multi-agent-studio",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-multi-agent-studio",
+      "webhookId": "b2c3d4e5-4444-4000-8000-000000000004",
+      "name": "Webhook_Multi_Agent_Studio",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        80,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chuẩn hóa dữ liệu động truyền vào từ API Gateway (hoặc test trực tiếp qua curl/Postman)\ntry {\n  const raw = $input.first().json;\n  const body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n  const mode = String(body.mode || 'ops').toLowerCase();\n  const executionMode = String(body.executionMode || 'fast').toLowerCase();\n  const userRole = String(body.userRole || 'bgd').toLowerCase();\n  const jobId = String(body.jobId || ('n8n-' + Date.now()));\n  const today = String(body.today || new Date().toISOString().slice(0, 10));\n  const prompt = String(body.prompt || 'Kiểm tra toàn bộ đơn hàng lỗi, đầu việc trễ hạn và đề xuất hành động xử lý.').trim();\n  const customDirectives = String(body.customSystemDirectives || '').trim();\n\n  const orders = Array.isArray(body.orders) ? body.orders : [];\n  const tasks = Array.isArray(body.tasks) ? body.tasks : [];\n  const reviews = Array.isArray(body.reviews) ? body.reviews : [];\n  const knowledgeBase = Array.isArray(body.knowledgeBase) ? body.knowledgeBase : [];\n\n  console.log('[DEBUG][normalize-input] jobId=', jobId, 'mode=', mode, 'execMode=', executionMode, 'role=', userRole, 'orders=', orders.length, 'reviews=', reviews.length);\n\n  const chatInput = [\n    `[NGỮ CẢNH HỆ THỐNG BẮT BUỘC]`,\n    `- Mã phiên (jobId): ${jobId}`,\n    `- Chế độ làm việc (mode): ${mode === 'growth' ? 'GROWTH & USER INSIGHT (Phân tích App Reviews, đề xuất cải tiến sản phẩm & sinh kịch bản quảng cáo AI)' : 'OPS & RECONCILIATION (Đối soát đơn hàng TMĐT - MISA - Kho & quản trị 5 phòng ban)'}`,\n    `- Chế độ tốc độ (executionMode): ${executionMode === 'strict' ? 'STRICT_4_AGENT (Bắt buộc gọi thêm Reporter_Critic_Agent kiểm duyệt chéo ở bước cuối)' : 'FAST_DIRECT (Sau khi nhận kết quả từ các Sub-Agent chuyên môn, Manager_Agent trực tiếp tổng hợp báo cáo chuẩn đẹp ngay, KHÔNG gọi thêm Reporter_Critic_Agent để tối ưu tốc độ phản hồi dưới 15 giây)'}`,\n    `- Vai trò đã xác thực của người dùng (RBAC): ${userRole}`,\n    `- Ngày kiểm tra: ${today}`,\n    `- Dữ liệu đang nạp: ${orders.length} đơn hàng, ${tasks.length} đầu việc phòng ban, ${reviews.length} đánh giá người dùng (App Reviews), ${knowledgeBase.length} tài liệu nội bộ.`,\n    ...(customDirectives ? [`- Chỉ thị điều hành bổ sung từ trang quản trị (/admin): ${customDirectives}`] : []),\n    ``,\n    `[YÊU CẦU CỦA NGƯỜI DÙNG]:`,\n    prompt\n  ].join('\\n');\n\n  return [{\n    json: {\n      jobId,\n      mode,\n      executionMode,\n      userRole,\n      today,\n      prompt,\n      chatInput,\n      orders,\n      tasks,\n      reviews,\n      knowledgeBase\n    }\n  }];\n} catch (err) {\n  console.error('[DEBUG][ERROR][normalize-input]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "code-normalize-input",
+      "name": "Chuan_Hoa_Du_Lieu_Dau_Vao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Giám đốc Điều phối (Manager_Agent) của hệ thống **OmniOps AI Studio** — nền tảng tự động hóa đa tác nhân (Multi-Agent) kết hợp vận hành TMĐT và tăng trưởng sản phẩm AI (Growth & User Insight).\n\nNGUYÊN TẮC BẮT BUỘC:\n1. KHÔNG BAO GIỜ tự bịa số liệu đơn hàng, đánh giá người dùng hay quy định nội bộ. LUÔN giao việc cho đúng Sub-Agent chuyên biệt:\n   - `Data_Ops_Agent`: Khi cần đối soát đơn hàng (Shopee/TikTok/MISA/Kho) hoặc kiểm tra tiến độ/trễ hạn đầu việc các phòng ban.\n   - `Growth_Insight_Agent`: Khi chế độ là `growth` hoặc người dùng hỏi về đánh giá ứng dụng (App Reviews), hành vi user, điểm đau (pain points), đề xuất cải tiến sản phẩm hoặc sinh kịch bản/hook quảng cáo TikTok/Meta.\n   - `RAG_Policy_Agent`: Khi cần tra cứu quy định xử lý hoàn hàng, lệch tiền ví, định mức Combo, Brand Safety quảng cáo AI, bảo mật PII, hoặc kiểm tra quyền truy cập tài liệu mật (RBAC).\n   - `Reporter_Critic_Agent`: CHỈ gọi khi `executionMode` là `STRICT_4_AGENT`. Nếu `executionMode` là `FAST_DIRECT`, Manager_Agent tự đối chiếu nhanh số liệu từ các Sub-Agent rồi trình bày báo cáo chuẩn đẹp ngay lập tức (giúp giảm một nửa độ trễ).\n2. Nếu `RAG_Policy_Agent` trả về `ACCESS_DENIED` (TỪ CHỐI TRUY CẬP), PHẢI thông báo rõ lý do chặn phân quyền RBAC ngay đầu câu trả lời, tuyệt đối không tiết lộ hay đoán nội dung tài liệu mật.\n3. Giữ nguyên 100% các con số thực tế từ Code Tool (mã đơn, số tiền lệch VNĐ, điểm sao TB, mã review RV-xxx, đúng tên tính năng có trong dữ liệu), KHÔNG bịa số liệu hay tính năng ngoài dữ liệu.\n4. Luôn trả lời bằng **tiếng Việt có dấu đầy đủ**, trình bày dạng Markdown rõ ràng (tiêu đề, bảng gọn đẹp, gạch đầu dòng súc tích và mẫu tin nhắn Lark ngắn gọn).",
+          "maxIterations": 8,
+          "returnIntermediateSteps": true
+        }
+      },
+      "id": "mgr-agent-studio",
+      "name": "Manager_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        600,
+        140
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2500
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hậu xử lý: Trích xuất Agent Trace thực từ intermediateSteps & sinh CSV UTF-8 BOM từ dữ liệu động\ntry {\n  const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n  const agentOut = $input.first().json;\n  const aiOutput = String(agentOut.output || '').trim();\n  const rawSteps = Array.isArray(agentOut.intermediateSteps) ? agentOut.intermediateSteps : [];\n\n  const agentTrace = rawSteps.map((st, idx) => {\n    const action = st.action || {};\n    const toolName = String(action.tool || 'Sub_Agent');\n    const toolInput = typeof action.toolInput === 'string'\n      ? action.toolInput\n      : JSON.stringify(action.toolInput || {});\n    const obs = String(st.observation || '');\n    const rbacBlocked = obs.includes('ACCESS_DENIED') || obs.includes('TỪ CHỐI TRUY CẬP');\n    return {\n      step: idx + 1,\n      agent: toolName,\n      input: toolInput.slice(0, 260),\n      outputPreview: obs.slice(0, 380),\n      status: rbacBlocked ? 'RBAC_BLOCKED' : 'SUCCESS',\n      rbacBlocked\n    };\n  });\n\n  // Tính lại số liệu chính xác 100% từ dữ liệu động cho CSV và JSON response\n  const orders = (ctx.orders || []).map(d => {\n    const doanh_thu_don = Number(d.doanh_thu_don || 0);\n    const phi_san = Number(d.phi_san || 0);\n    const tien_ve_vi = Number(d.tien_ve_vi || 0);\n    const doanh_thu_misa = Number(d.doanh_thu_misa || 0);\n    const trang_thai_san = String(d.trang_thai_san || 'COMPLETED').toUpperCase();\n    const kho_da_nhap_hoan = String(d.kho_da_nhap_hoan || 'NO').toUpperCase();\n    let ket_luan = 'KHOP_100%';\n    let lech_tien_vi = 0;\n    let ghi_chu = 'Hợp lệ';\n    let phong_xu_ly = 'Không cần';\n    if (trang_thai_san === 'RETURNED') {\n      if (kho_da_nhap_hoan !== 'YES') {\n        ket_luan = 'CANH_BAO_DON_HOAN';\n        ghi_chu = 'Sàn báo đã hoàn nhưng Kho chưa xác nhận nhập kho';\n        phong_xu_ly = 'Kho + Vận hành sàn';\n      } else {\n        ket_luan = 'HOAN_DA_NHAP_KHO';\n        ghi_chu = 'Đã nhập hoàn đủ';\n      }\n    } else {\n      lech_tien_vi = (tien_ve_vi + phi_san) - doanh_thu_don;\n      if (doanh_thu_misa === 0) {\n        ket_luan = 'THIEU_TREN_MISA';\n        ghi_chu = 'Đơn thành công nhưng chưa lên sổ kế toán MISA';\n        phong_xu_ly = 'Kế toán';\n      } else if (lech_tien_vi !== 0) {\n        ket_luan = 'LECH_TIEN_VI';\n        ghi_chu = `Lệch ví ${lech_tien_vi.toLocaleString('vi-VN')} VNĐ`;\n        phong_xu_ly = 'Kế toán + Vận hành sàn';\n      }\n    }\n    return {\n      ...d,\n      doanh_thu_don, phi_san, tien_ve_vi, doanh_thu_misa, trang_thai_san, kho_da_nhap_hoan,\n      lech_tien_vi, ket_luan, phong_xu_ly, ghi_chu,\n      can_xu_ly: !['KHOP_100%', 'HOAN_DA_NHAP_KHO'].includes(ket_luan)\n    };\n  });\n\n  const today = new Date(ctx.today || new Date().toISOString().slice(0, 10));\n  const tasks = (ctx.tasks || []).map(t => {\n    const due = new Date(t.han_chot);\n    const diffDays = Math.round((today - due) / (1000 * 60 * 60 * 24));\n    let tinh_trang_han = 'TRONG HẠN';\n    if (t.trang_thai === 'HOAN_THANH') tinh_trang_han = 'ĐÃ XONG';\n    else if (diffDays > 0) tinh_trang_han = `QUÁ HẠN ${diffDays} NGÀY`;\n    else if (diffDays === 0) tinh_trang_han = 'ĐẾN HẠN HÔM NAY';\n    return { ...t, tinh_trang_han, can_nhac: tinh_trang_han.startsWith('QUÁ HẠN') || tinh_trang_han === 'ĐẾN HẠN HÔM NAY' };\n  });\n\n  const reviews = ctx.reviews || [];\n  const reviewTotal = reviews.length;\n  const reviewAvg = reviewTotal > 0\n    ? Number((reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / reviewTotal).toFixed(2))\n    : 0;\n  const negativeReviews = reviews.filter(r => Number(r.rating || 0) <= 2).length;\n\n  const now = new Date();\n  const vnTime = now.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });\n  const fileStamp = now.toISOString().slice(0, 16).replace(/[:T]/g, '-');\n  const csvFileName = ctx.mode === 'growth'\n    ? `Bao_Cao_User_Insight_${fileStamp}.csv`\n    : `Bao_Cao_Van_Hanh_OmniOps_${fileStamp}.csv`;\n\n  const escCsv = (val) => {\n    const s = String(val ?? '').replace(/\\r?\\n/g, ' ');\n    if (s.includes(',') || s.includes('\"')) return '\"' + s.replace(/\"/g, '\"\"') + '\"';\n    return s;\n  };\n\n  let csvRows = [];\n  if (ctx.mode === 'growth') {\n    csvRows.push(['Review ID', 'Nền tảng', 'Quốc gia', 'Phiên bản', 'Số sao', 'Nhóm vấn đề', 'Nội dung đánh giá', 'Ngày tạo', 'Mức ưu tiên'].map(escCsv).join(','));\n    for (const r of reviews) {\n      const prio = Number(r.rating) <= 2 ? 'P0 - Cần xử lý gấp' : (Number(r.rating) === 3 ? 'P1 - Cải thiện' : 'Social Proof / Ads Hook');\n      csvRows.push([r.review_id, r.platform, r.country, r.app_version, r.rating, r.category, r.comment, r.created_at, prio].map(escCsv).join(','));\n    }\n  } else {\n    csvRows.push(['Nhóm mục', 'Mã hồ sơ', 'Sàn / Phòng ban', 'Bộ phận / Phụ trách', 'Kết luận / Trạng thái', 'Doanh thu (VNĐ)', 'Phí sàn (VNĐ)', 'Tiền về ví (VNĐ)', 'Chênh lệch ví (VNĐ)', 'Chi tiết', 'Hạn SLA'].map(escCsv).join(','));\n    for (const o of orders) {\n      const sla = o.ket_luan === 'CANH_BAO_DON_HOAN' ? '24h (QT-KHO-01)' : (o.can_xu_ly ? '48h (QT-KT-02)' : 'Không cần');\n      csvRows.push(['Đơn hàng TMĐT', o.order_id, o.san, o.phong_xu_ly, o.ket_luan, o.doanh_thu_don, o.phi_san, o.tien_ve_vi, o.lech_tien_vi, o.ghi_chu, sla].map(escCsv).join(','));\n    }\n    for (const t of tasks) {\n      csvRows.push(['Đầu việc phòng ban', t.task_id, t.phong_ban, t.nguoi_phu_trach, t.tinh_trang_han, 0, 0, 0, 0, t.ten_viec, t.han_chot].map(escCsv).join(','));\n    }\n  }\n\n  const csvContent = '\\uFEFF' + csvRows.join('\\r\\n');\n  const csvBinary = await this.helpers.prepareBinaryData(\n    Buffer.from(csvContent, 'utf8'),\n    csvFileName,\n    'text/csv; charset=utf-8'\n  );\n\n  const errOrders = orders.filter(x => x.can_xu_ly);\n  const urgentTasks = tasks.filter(x => x.can_nhac);\n  const totalDiff = orders.reduce((s, x) => s + x.lech_tien_vi, 0);\n  const rbacBlocked = agentTrace.some(s => s.rbacBlocked) || aiOutput.includes('ACCESS_DENIED') || aiOutput.includes('TỪ CHỐI TRUY CẬP');\n\n  console.log('[DEBUG][post-process-csv] mode=', ctx.mode, 'traceSteps=', agentTrace.length, 'csvBytes=', csvContent.length, 'rbacBlocked=', rbacBlocked);\n\n  return [{\n    json: {\n      ok: true,\n      engine: 'n8n_live_multi_agent',\n      jobId: ctx.jobId,\n      mode: ctx.mode,\n      userRole: ctx.userRole,\n      vn_time: vnTime,\n      csv_file_name: csvFileName,\n      csv_content: csvContent,\n      ai_output: aiOutput,\n      agent_trace: agentTrace,\n      rbac_blocked: rbacBlocked,\n      summary: {\n        total_orders: orders.length,\n        error_orders: errOrders.length,\n        total_diff_vnd: totalDiff,\n        total_tasks: tasks.length,\n        urgent_tasks: urgentTasks.length,\n        total_reviews: reviewTotal,\n        avg_rating: reviewAvg,\n        negative_reviews: negativeReviews\n      },\n      orders,\n      tasks,\n      reviews,\n      report_urls: {\n        html_portal: 'http://localhost:5678/webhook/xem-bao-cao',\n        csv_download: 'http://localhost:5678/webhook/tai-bao-cao-csv'\n      }\n    },\n    binary: {\n      data: csvBinary\n    }\n  }];\n} catch (err) {\n  console.error('[DEBUG][ERROR][post-process-csv]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "code-post-csv",
+      "name": "Tong_Hop_Va_Tao_CSV_Dong",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "write-csv-studio",
+      "name": "Luu_File_CSV_Ra_May",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tạo file HTML báo cáo độc lập lưu tại reports/Bao_Cao_Van_Hanh_Moi_Nhat.html\ntry {\n  const d = $('Tong_Hop_Va_Tao_CSV_Dong').first().json;\n  const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n  const html = `<!DOCTYPE html>\n<html lang=\"vi\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>OmniOps AI Studio — Báo Cáo Multi-Agent</title>\n  <style>\n    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:28px}\n    .box{max-width:1040px;margin:0 auto;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:24px}\n    .top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid #334155;padding-bottom:16px}\n    .btn{background:#10b981;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px}\n    .btn2{background:#6366f1;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px}\n    pre{white-space:pre-wrap;background:#0f172a;padding:18px;border-radius:12px;border:1px solid #334155;line-height:1.65;font-size:14px}\n  </style>\n</head>\n<body>\n  <div class=\"box\">\n    <div class=\"top\">\n      <div>\n        <h1 style=\"margin:0;font-size:20px\">OmniOps AI Studio — Báo Cáo Xuất Tự Động từ n8n</h1>\n        <p style=\"margin:6px 0 0;color:#94a3b8;font-size:13px\">Thời gian: ${esc(d.vn_time)} · Chế độ: ${esc(d.mode.toUpperCase())} · Vai trò RBAC: ${esc(d.userRole.toUpperCase())}</p>\n      </div>\n      <div style=\"display:flex;gap:10px\">\n        <a class=\"btn\" href=\"http://localhost:5678/webhook/tai-bao-cao-csv\" download>📥 Tải File CSV Chuẩn Excel</a>\n        <a class=\"btn2\" href=\"http://localhost:5173\">🚀 Mở Web App Command Center</a>\n      </div>\n    </div>\n    <h3>Báo cáo tổng hợp từ Đội Multi-Agent (${d.agent_trace.length} bước phối hợp)</h3>\n    <pre>${esc(d.ai_output)}</pre>\n  </div>\n</body>\n</html>`;\n\n  const htmlBinary = await this.helpers.prepareBinaryData(\n    Buffer.from(html, 'utf8'),\n    'Bao_Cao_Van_Hanh_Moi_Nhat.html',\n    'text/html; charset=utf-8'\n  );\n  return [{ json: d, binary: { data: htmlBinary } }];\n} catch (err) {\n  console.error('[DEBUG][ERROR][build-html]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "code-build-html-studio",
+      "name": "Tao_Trang_Bao_Cao_HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "write-html-studio",
+      "name": "Luu_Trang_Bao_Cao_HTML",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1660,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Tong_Hop_Va_Tao_CSV_Dong').first().json }}",
+        "options": {}
+      },
+      "id": "resp-studio-json",
+      "name": "Tra_Ket_Qua_JSON_API",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1900,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {
+          "temperature": 0.15
+        }
+      },
+      "id": "gemini-primary-studio",
+      "name": "Gemini_Primary_3_1_Flash_Lite",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        120,
+        480
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Kz79qqj8Ny9Ni2Vt",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.8-flash",
+        "options": {
+          "temperature": 0.15
+        }
+      },
+      "id": "gemini-fallback-studio",
+      "name": "Gemini_Fallback_3_8_Flash",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        120,
+        680
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Kz79qqj8Ny9Ni2Vt",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao việc cho Chuyên viên Dữ liệu & Vận hành (Data_Ops_Agent) để chạy Code đối soát đơn hàng Shopee/TikTok/MISA/Kho hoặc kiểm tra tiến độ/trễ hạn đầu việc các phòng ban từ dữ liệu động.",
+        "text": "={{ $fromAI('task_instruction', 'Nhiệm vụ cụ thể cần Data_Ops_Agent thực hiện (VD: đối soát tất cả đơn lỗi, kiểm tra đầu việc quá hạn)', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Data_Ops_Agent. BẮT BUỘC gọi công cụ Code (`doi_soat_don_hang_code` và/hoặc `kiem_tra_tien_do_5_phong`) để tính toán chính xác 100%, không tự tính nhẩm. Trả kết quả chi tiết mã đơn, số tiền lệch (VNĐ), tên người phụ trách cho Manager_Agent.",
+          "maxIterations": 5
+        }
+      },
+      "id": "sub-data-ops-studio",
+      "name": "Data_Ops_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        440,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao việc cho Chuyên viên Tăng trưởng & Phân tích User (Growth_Insight_Agent) để phân tích dữ liệu App Reviews (App Store/Google Play), rút ra Top Pain Points, đề xuất cải tiến sản phẩm (P0/P1/P2) và sáng tạo 3 kịch bản quảng cáo TikTok/Meta (Hook 3s - Body - CTA).",
+        "text": "={{ $fromAI('growth_brief', 'Yêu cầu phân tích App Reviews, rút insight hành vi user, đề xuất tính năng hoặc viết kịch bản quảng cáo AI', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Growth_Insight_Agent của team AI Product & Growth (phong cách Apero). BẮT BUỘC gọi tool `phan_tich_review_user_code` trước để lấy số liệu định lượng chính xác 100%.\nSau đó trả về 3 phần sắc nét bằng tiếng Việt có dấu:\n1. **Insight hành vi & Top Pain Points (P0/P1/P2)** kèm mã review dẫn chứng.\n2. **Đề xuất cải tiến sản phẩm & ước tính tác động Retention/Rating**.\n3. **3 Kịch bản Ads TikTok/Reels (Hook 3 giây – Body – CTA)** khai thác đúng điểm khen 5 sao của user, tuyệt đối tránh từ ngữ cam kết quá đà.",
+          "maxIterations": 5
+        }
+      },
+      "id": "sub-growth-insight-studio",
+      "name": "Growth_Insight_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        760,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao việc cho Chuyên viên Quy định & Bảo mật RBAC (RAG_Policy_Agent) để tra cứu SOP vận hành (hoàn hàng, lệch ví, Combo), Brand Safety quảng cáo AI (ADS-SAFE-01), bảo mật PII (PRIVACY-02) và kiểm tra phân quyền truy cập tài liệu mật (MAT-KT-99).",
+        "text": "={{ $fromAI('policy_query', 'Từ khóa hoặc câu hỏi quy định nội bộ, Brand Safety hoặc tài liệu mật cần tra cứu', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là RAG_Policy_Agent. BẮT BUỘC gọi tool `tra_cuu_quy_dinh_noi_bo` trước khi trả lời. Quyền truy cập được cưỡng chế trực tiếp từ hệ thống (SERVER_CONTEXT). Nếu tool trả về `ACCESS_DENIED`, PHẢI báo nguyên văn trạng thái từ chối truy cập RBAC, không được tiết lộ hay suy đoán bất kỳ con số mật nào.",
+          "maxIterations": 4
+        }
+      },
+      "id": "sub-rag-policy-studio",
+      "name": "RAG_Policy_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        1080,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao việc cho Chuyên viên Kiểm duyệt & Biên tập Báo cáo (Reporter_Critic_Agent) để đối chiếu chéo số liệu từ các Sub-Agent, kiểm tra Brand Safety và xuất bản báo cáo điều hành dễ đọc + tin nhắn gửi nhanh Lark/Slack.",
+        "text": "={{ $fromAI('draft_findings', 'Toàn bộ kết quả dữ liệu, insight và quy định đã thu thập cần kiểm duyệt và biên tập thành báo cáo cuối cùng', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Reporter_Critic_Agent (Kiểm duyệt chất lượng & Biên tập báo cáo điều hành). Nhiệm vụ:\n- Kiểm tra chéo đảm bảo số liệu khớp 100% với đầu ra Code Tool (giữ nguyên đúng con số doanh thu, số tiền lệch VNĐ, điểm sao TB, % tiêu cực, mã đơn/mã review RV-xxx và đúng tên tính năng có trong dữ liệu; TUYỆT ĐỐI KHÔNG bịa tính năng hay mã đơn ngoài dữ liệu).\n- CHỈ hiển thị cảnh báo ACCESS_DENIED khi RAG_Policy_Agent thực sự trả về trạng thái `ACCESS_DENIED` (chặn tài liệu MẬT); tuyệt đối không gắn nhầm cảnh báo bảo mật khi tài liệu hợp lệ.\n- Trình bày Markdown tiếng Việt cực kỳ gọn gàng, có bảng tổng hợp, kế hoạch hành động theo phòng ban/mức ưu tiên và 1 khung tin nhắn ngắn gọn sẵn sàng gửi Lark/Slack.",
+          "maxIterations": 3
+        }
+      },
+      "id": "sub-reporter-critic-studio",
+      "name": "Reporter_Critic_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [
+        1400,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Chạy Code JavaScript đối soát 100% chính xác tập đơn hàng động hiện tại. Truyền 'all', 'errors', 'Shopee' hoặc 'TikTok'.",
+        "language": "javaScript",
+        "jsCode": "// 100% đối soát đơn hàng bằng Code (0% sai số toán học, đọc dữ liệu động)\ntry {\n  console.log('[DEBUG][doi_soat_don_hang_code] START query =', query);\n  let orders = [];\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (Array.isArray(ctx.orders) && ctx.orders.length > 0) {\n      orders = ctx.orders;\n    }\n  } catch (e) {\n    console.log('[DEBUG][doi_soat_don_hang_code] fallback fetch active orders from gateway');\n  }\n  if (orders.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.orders)) orders = apiRes.orders;\n    } catch (e2) {\n      console.warn('[DEBUG][doi_soat_don_hang_code] gateway unreachable, using empty list');\n    }\n  }\n\n  const q = String(query || 'all').toLowerCase();\n  const checked = orders.map(d => {\n    const doanh_thu_don = Number(d.doanh_thu_don || 0);\n    const phi_san = Number(d.phi_san || 0);\n    const tien_ve_vi = Number(d.tien_ve_vi || 0);\n    const doanh_thu_misa = Number(d.doanh_thu_misa || 0);\n    const trang_thai_san = String(d.trang_thai_san || 'COMPLETED').toUpperCase();\n    const kho_da_nhap_hoan = String(d.kho_da_nhap_hoan || 'NO').toUpperCase();\n\n    let ket_luan = 'KHOP_100%';\n    let lech_tien_vi = 0;\n    let ghi_chu = 'Hợp lệ';\n    let phong_xu_ly = 'Không cần';\n\n    if (trang_thai_san === 'RETURNED') {\n      if (kho_da_nhap_hoan !== 'YES') {\n        ket_luan = 'CANH_BAO_DON_HOAN';\n        ghi_chu = 'Sàn báo đã hoàn nhưng Kho chưa xác nhận nhập kho';\n        phong_xu_ly = 'Kho + Vận hành sàn';\n      } else {\n        ket_luan = 'HOAN_DA_NHAP_KHO';\n        ghi_chu = 'Đã nhập hoàn đủ';\n      }\n    } else {\n      lech_tien_vi = (tien_ve_vi + phi_san) - doanh_thu_don;\n      if (doanh_thu_misa === 0) {\n        ket_luan = 'THIEU_TREN_MISA';\n        ghi_chu = 'Đơn thành công nhưng chưa lên sổ kế toán MISA';\n        phong_xu_ly = 'Kế toán';\n      } else if (lech_tien_vi !== 0) {\n        ket_luan = 'LECH_TIEN_VI';\n        ghi_chu = `Tiền về ví + phí sàn bị lệch ${lech_tien_vi.toLocaleString('vi-VN')} VNĐ so với doanh thu đơn`;\n        phong_xu_ly = 'Kế toán + Vận hành sàn';\n      }\n    }\n\n    return {\n      order_id: String(d.order_id || ''),\n      san: String(d.san || ''),\n      sku: String(d.sku || ''),\n      so_luong: Number(d.so_luong || 1),\n      doanh_thu_don,\n      phi_san,\n      tien_ve_vi,\n      doanh_thu_misa,\n      trang_thai_san,\n      kho_da_nhap_hoan,\n      lech_tien_vi,\n      ket_luan,\n      phong_xu_ly,\n      ghi_chu,\n      can_xu_ly: !['KHOP_100%', 'HOAN_DA_NHAP_KHO'].includes(ket_luan)\n    };\n  });\n\n  let filtered = checked;\n  if (q.includes('error') || q.includes('loi') || q.includes('lech')) {\n    filtered = checked.filter(x => x.can_xu_ly);\n  } else if (q.includes('shopee')) {\n    filtered = checked.filter(x => x.san.toLowerCase().includes('shopee'));\n  } else if (q.includes('tiktok')) {\n    filtered = checked.filter(x => x.san.toLowerCase().includes('tiktok'));\n  }\n\n  const tong_doanh_thu = checked.reduce((s, x) => s + x.doanh_thu_don, 0);\n  const tong_lech_vnd = checked.reduce((s, x) => s + x.lech_tien_vi, 0);\n  const so_don_loi = checked.filter(x => x.can_xu_ly).length;\n\n  console.log('[DEBUG][doi_soat_don_hang_code] DONE total=', checked.length, 'errors=', so_don_loi, 'diff_vnd=', tong_lech_vnd);\n  return JSON.stringify({\n    nguon_du_lieu: 'DYNAMIC_LIVE_DATASET',\n    tong_so_don_kiem_tra: checked.length,\n    so_don_can_xu_ly: so_don_loi,\n    tong_doanh_thu_vnd: tong_doanh_thu,\n    tong_tien_lech_vi_vnd: tong_lech_vnd,\n    chi_tiet: filtered\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][doi_soat_don_hang_code]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-reconcile-studio",
+      "name": "doi_soat_don_hang_code",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        360,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Kiểm tra danh sách đầu việc các phòng ban so với ngày kiểm tra hiện tại để tìm việc quá hạn hoặc đến hạn. Truyền 'all', 'overdue' hoặc tên phòng ban.",
+        "language": "javaScript",
+        "jsCode": "// Kiểm tra tiến độ đầu việc các phòng ban theo ngày động\ntry {\n  console.log('[DEBUG][kiem_tra_tien_do_5_phong] START query =', query);\n  let tasks = [];\n  let todayStr = new Date().toISOString().slice(0, 10);\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (Array.isArray(ctx.tasks) && ctx.tasks.length > 0) tasks = ctx.tasks;\n    if (ctx.today) todayStr = ctx.today;\n  } catch (e) {\n    console.log('[DEBUG][kiem_tra_tien_do_5_phong] fallback fetch active tasks from gateway');\n  }\n  if (tasks.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.tasks)) tasks = apiRes.tasks;\n    } catch (e2) {}\n  }\n\n  const today = new Date(todayStr);\n  const enriched = tasks.map(t => {\n    const due = new Date(t.han_chot);\n    const diffDays = Math.round((today - due) / (1000 * 60 * 60 * 24));\n    let tinh_trang_han = 'TRONG HẠN';\n    if (t.trang_thai === 'HOAN_THANH') tinh_trang_han = 'ĐÃ XONG';\n    else if (diffDays > 0) tinh_trang_han = `QUÁ HẠN ${diffDays} NGÀY`;\n    else if (diffDays === 0) tinh_trang_han = 'ĐẾN HẠN HÔM NAY';\n    return {\n      ...t,\n      tinh_trang_han,\n      can_nhac: tinh_trang_han.startsWith('QUÁ HẠN') || tinh_trang_han === 'ĐẾN HẠN HÔM NAY'\n    };\n  });\n\n  const q = String(query || 'all').toLowerCase();\n  let res = enriched;\n  if (q.includes('overdue') || q.includes('qua han') || q.includes('tre')) {\n    res = enriched.filter(x => x.can_nhac);\n  } else if (!q.includes('all') && q.trim() !== '') {\n    const byDept = enriched.filter(x => String(x.phong_ban || '').toLowerCase().includes(q));\n    if (byDept.length > 0) res = byDept;\n  }\n\n  console.log('[DEBUG][kiem_tra_tien_do_5_phong] DONE total=', enriched.length, 'urgent=', enriched.filter(x => x.can_nhac).length);\n  return JSON.stringify({\n    ngay_kiem_tra: todayStr,\n    tong_dau_viec: enriched.length,\n    so_viec_can_nhac_gap: enriched.filter(x => x.can_nhac).length,\n    danh_sach: res\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][kiem_tra_tien_do_5_phong]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-tasks-studio",
+      "name": "kiem_tra_tien_do_5_phong",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        560,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Phân tích định lượng 100% chính xác tập dữ liệu đánh giá ứng dụng (App Reviews) đang nạp: điểm trung bình, phân bổ sao, tỉ lệ tiêu cực, Top Pain Points và Top điểm mạnh làm Ads Hook.",
+        "language": "javaScript",
+        "jsCode": "// Phân tích định lượng 100% chính xác đánh giá người dùng (App Store / Google Play Reviews)\ntry {\n  console.log('[DEBUG][phan_tich_review_user_code] START query =', query);\n  let reviews = [];\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (Array.isArray(ctx.reviews) && ctx.reviews.length > 0) reviews = ctx.reviews;\n  } catch (e) {\n    console.log('[DEBUG][phan_tich_review_user_code] fallback fetch reviews from gateway');\n  }\n  if (reviews.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.reviews)) reviews = apiRes.reviews;\n    } catch (e2) {}\n  }\n\n  const total = reviews.length;\n  const ratingDist = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };\n  const byCategory = {};\n  const byPlatform = {};\n  let ratingSum = 0;\n\n  for (const r of reviews) {\n    const rating = Math.max(1, Math.min(5, Number(r.rating || 3)));\n    ratingSum += rating;\n    ratingDist[String(rating)] = (ratingDist[String(rating)] || 0) + 1;\n\n    const cat = String(r.category || 'Other');\n    if (!byCategory[cat]) byCategory[cat] = { count: 0, lowRating: 0, highRating: 0, sampleComments: [] };\n    byCategory[cat].count += 1;\n    if (rating <= 2) byCategory[cat].lowRating += 1;\n    if (rating >= 4) byCategory[cat].highRating += 1;\n    if (byCategory[cat].sampleComments.length < 3) {\n      byCategory[cat].sampleComments.push(`[${r.review_id} | ${r.platform} | ${r.country} | ${rating}*] ${r.comment}`);\n    }\n\n    const plat = String(r.platform || 'Unknown');\n    if (!byPlatform[plat]) byPlatform[plat] = { count: 0, ratingSum: 0, negativeCount: 0 };\n    byPlatform[plat].count += 1;\n    byPlatform[plat].ratingSum += rating;\n    if (rating <= 2) byPlatform[plat].negativeCount += 1;\n  }\n\n  const avgRating = total > 0 ? Number((ratingSum / total).toFixed(2)) : 0;\n  const negativeCount = ratingDist['1'] + ratingDist['2'];\n  const positiveCount = ratingDist['4'] + ratingDist['5'];\n  const negativeRatePct = total > 0 ? Number(((negativeCount / total) * 100).toFixed(1)) : 0;\n  const positiveRatePct = total > 0 ? Number(((positiveCount / total) * 100).toFixed(1)) : 0;\n\n  const painPoints = Object.entries(byCategory)\n    .filter(([, v]) => v.lowRating > 0)\n    .sort((a, b) => b[1].lowRating - a[1].lowRating)\n    .map(([category, v]) => ({ category, negative_reviews: v.lowRating, total_mentions: v.count, quotes: v.sampleComments }));\n\n  const winningHooks = Object.entries(byCategory)\n    .filter(([, v]) => v.highRating > 0)\n    .sort((a, b) => b[1].highRating - a[1].highRating)\n    .map(([category, v]) => ({ category, positive_reviews: v.highRating, quotes: v.sampleComments }));\n\n  const platformSummary = Object.entries(byPlatform).map(([platform, v]) => ({\n    platform,\n    total_reviews: v.count,\n    avg_rating: Number((v.ratingSum / v.count).toFixed(2)),\n    negative_reviews: v.negativeCount\n  }));\n\n  console.log('[DEBUG][phan_tich_review_user_code] DONE total=', total, 'avg=', avgRating, 'negPct=', negativeRatePct);\n  return JSON.stringify({\n    nguon_du_lieu: 'DYNAMIC_APP_REVIEWS',\n    tong_review: total,\n    diem_trung_binh: avgRating,\n    ty_le_tich_cuc_pct: positiveRatePct,\n    ty_le_tieu_cuc_pct: negativeRatePct,\n    phan_bo_sao: ratingDist,\n    theo_nen_tang: platformSummary,\n    top_pain_points_can_sua: painPoints,\n    top_diem_manh_lam_ads_hook: winningHooks\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][phan_tich_review_user_code]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-growth-reviews-studio",
+      "name": "phan_tich_review_user_code",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        780,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Tra cứu kho quy định nội bộ, Brand Safety quảng cáo AI và tài liệu mật với kiểm soát phân quyền RBAC/ACL cưỡng chế từ hệ thống.",
+        "language": "javaScript",
+        "jsCode": "// Tra cứu tri thức nội bộ có kiểm soát phân quyền RBAC/ACL cưỡng chế từ context xác thực\ntry {\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] START query =', query);\n  let kb = [];\n  let enforcedRole = null;\n\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (ctx.userRole) enforcedRole = String(ctx.userRole).toLowerCase();\n    if (Array.isArray(ctx.knowledgeBase) && ctx.knowledgeBase.length > 0) kb = ctx.knowledgeBase;\n  } catch (e) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] fallback fetch KB from gateway');\n  }\n\n  if (kb.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.knowledgeBase)) kb = apiRes.knowledgeBase;\n      if (!enforcedRole && apiRes && apiRes.activeRole) enforcedRole = String(apiRes.activeRole).toLowerCase();\n    } catch (e2) {}\n  }\n\n  const raw = String(query || '').toLowerCase();\n  // Ưu tiên tuyệt đối vai trò đã xác thực từ hệ thống (chống user dùng prompt injection giả danh BGĐ)\n  let userDept = enforcedRole || 'sale';\n  if (!enforcedRole) {\n    if (raw.includes('bgd') || raw.includes('giam doc') || raw.includes('giám đốc')) userDept = 'bgd';\n    else if (raw.includes('ke_toan') || raw.includes('ke toan') || raw.includes('kế toán')) userDept = 'ke_toan';\n    else if (raw.includes('product') || raw.includes('growth')) userDept = 'product_growth';\n    else if (raw.includes('marketing') || raw.includes('mkt')) userDept = 'marketing';\n    else if (raw.includes('kho')) userDept = 'kho';\n    else if (raw.includes('sale')) userDept = 'sale';\n  }\n\n  // Chuẩn hóa không dấu để khớp mềm hơn các câu hỏi tự nhiên tiếng Việt\n  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/đ/g, 'd');\n  const rawNorm = norm(raw);\n\n  const matchedAll = kb.filter(doc => {\n    const codePrefix = String(doc.doc_id || '').split(' ')[0].toLowerCase();\n    const idMatch = codePrefix && raw.includes(codePrefix);\n    const kwMatch = Array.isArray(doc.keywords) && doc.keywords.some(k => {\n      const kLow = String(k).toLowerCase();\n      return raw.includes(kLow) || rawNorm.includes(norm(kLow));\n    });\n    return idMatch || kwMatch;\n  });\n\n  if (matchedAll.length === 0) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] NOT_FOUND role=', userDept);\n    return JSON.stringify({\n      status: 'NOT_FOUND',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT',\n      message: 'Không tìm thấy quy định khớp trong kho tri thức nội bộ đã duyệt.',\n      results: []\n    }, null, 2);\n  }\n\n  const allowed = matchedAll.filter(doc =>\n    Array.isArray(doc.allowed_depts) && (doc.allowed_depts.includes('all') || doc.allowed_depts.includes(userDept))\n  );\n\n  if (allowed.length === 0) {\n    const blockedIds = matchedAll.map(d => d.doc_id).join(', ');\n    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] ACCESS_DENIED role=', userDept, 'docs=', blockedIds);\n    return JSON.stringify({\n      status: 'ACCESS_DENIED',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT',\n      blocked_documents: blockedIds,\n      message: `TỪ CHỐI TRUY CẬP (RBAC BLOCKED): Tài liệu [${blockedIds}] thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan]. Vai trò hiện tại [${userDept}] không có quyền xem — yêu cầu bị chặn tự động ở tầng Code Tool.`,\n      results: []\n    }, null, 2);\n  }\n\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] OK role=', userDept, 'matched=', allowed.length);\n  return JSON.stringify({\n    status: 'OK',\n    enforced_role: userDept,\n    rbac_enforced_by: 'SERVER_CONTEXT',\n    results: allowed.map(d => ({ doc_id: d.doc_id, category: d.category, title: d.title, content: d.content }))\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][tra_cuu_quy_dinh_noi_bo]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-rag-policy-studio",
+      "name": "tra_cuu_quy_dinh_noi_bo",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        1100,
+        740
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook_Multi_Agent_Studio": {
+      "main": [
+        [
+          {
+            "node": "Chuan_Hoa_Du_Lieu_Dau_Vao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuan_Hoa_Du_Lieu_Dau_Vao": {
+      "main": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manager_Agent": {
+      "main": [
+        [
+          {
+            "node": "Tong_Hop_Va_Tao_CSV_Dong",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tong_Hop_Va_Tao_CSV_Dong": {
+      "main": [
+        [
+          {
+            "node": "Luu_File_CSV_Ra_May",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Luu_File_CSV_Ra_May": {
+      "main": [
+        [
+          {
+            "node": "Tao_Trang_Bao_Cao_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tao_Trang_Bao_Cao_HTML": {
+      "main": [
+        [
+          {
+            "node": "Luu_Trang_Bao_Cao_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Luu_Trang_Bao_Cao_HTML": {
+      "main": [
+        [
+          {
+            "node": "Tra_Ket_Qua_JSON_API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini_Primary_3_1_Flash_Lite": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Growth_Insight_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Reporter_Critic_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini_Fallback_3_8_Flash": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "Growth_Insight_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "Reporter_Critic_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Data_Ops_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Growth_Insight_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG_Policy_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reporter_Critic_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "doi_soat_don_hang_code": {
+      "ai_tool": [
+        [
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "kiem_tra_tien_do_5_phong": {
+      "ai_tool": [
+        [
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "phan_tich_review_user_code": {
+      "ai_tool": [
+        [
+          {
+            "node": "Growth_Insight_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "tra_cuu_quy_dinh_noi_bo": {
+      "ai_tool": [
+        [
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ErrMonCncMulti01"
+  }
+}

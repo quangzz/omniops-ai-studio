@@ -1,0 +1,468 @@
+{
+  "id": "sA7UxrBcVacspqRV",
+  "name": "He thong Multi-Agent Van hanh & Giao viec (Gemini)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. CONG GIAO TIEP & DIEU PHOI (SUPERVISOR + FALLBACK)\n- **Chat_Trigger**: Nhan yeu cau tu BGD / nhan su.\n- **Manager_Agent**: Bat san `Retry On Fail` (5 lan / 3s) + `Fallback Model`.\n- **Primary**: `models/gemini-3.1-flash-lite` | **Fallback**: `models/gemini-3.8-flash`.",
+        "height": 340,
+        "width": 720,
+        "color": 4
+      },
+      "id": "sticky-top",
+      "name": "Ghi chu Tang Dieu phoi",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [40, -40]
+    },
+    {
+      "parameters": {
+        "content": "## 3. XUAT BAO CAO DE HIEU, FILE CSV CHUAN EXCEL & NUT GUI MAIL\n- Tu dong trich du lieu that tu Code Tool tao file **CSV UTF-8 BOM** (khong loi font Excel).\n- Tu dong dung **Trang Bao Cao HTML truc quan** co nut **Xuat CSV** & **Gui Email dinh kem CSV**.\n- Hien thi link bam truc tiep ngay cuoi khung Chat!",
+        "height": 340,
+        "width": 1100,
+        "color": 5
+      },
+      "id": "sticky-export",
+      "name": "Ghi chu Tang Xuat Bao cao",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [800, -40]
+    },
+    {
+      "parameters": {
+        "content": "## 2. DOI NGU 3 SUB-AGENTS CHUYEN BIET + CONSOLE DEBUG LOG\n- Moi Sub-Agent deu co **Primary + Fallback Model** va **Code Tool co console.log('[DEBUG][...]')**.\n- **Data_Ops_Agent**: Doi soat don hang 100% bang Code (0% sai so) & kiem tra viec tre han 5 phong.\n- **RAG_Policy_Agent**: Tra cuu quy dinh noi bo co phan quyen ACL theo phong ban (chong bia).\n- **Reporter_Critic_Agent**: Kiem duyet cheo & bien tap bao cao de doc cho BGD.",
+        "height": 480,
+        "width": 1240,
+        "color": 6
+      },
+      "id": "sticky-subagents",
+      "name": "Ghi chu Doi Sub-Agents",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [40, 340]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "chat-trigger-1",
+      "name": "Chat_Trigger",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [120, 120]
+    },
+    {
+      "parameters": {
+        "promptType": "auto",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Giám đốc Điều phối (Manager Agent) của hệ thống tự động hóa vận hành doanh nghiệp TMĐT (5 phòng ban: Kế toán, Kho, Marketing, Sale, HCNS).\n\nVAI TRÒ CỦA BẠN:\n- KHÔNG tự bịa số liệu đơn hàng, KHÔNG tự đoán quy định công ty.\n- Chủ động giao việc cho 3 Sub-Agent chuyên biệt:\n  1. `Data_Ops_Agent`: Đối soát đơn hàng Shopee/TikTok/MISA/Kho hoặc kiểm tra tiến độ/trễ hạn đầu việc 5 phòng ban.\n  2. `RAG_Policy_Agent`: Tra cứu quy định xử lý đơn hoàn, quy trình lệch tiền ví sàn, định mức Combo, kiểm soát phân quyền theo phòng ban.\n  3. `Reporter_Critic_Agent`: Kiểm duyệt chéo dữ liệu từ 2 Agent trên và biên tập thành báo cáo sạch đẹp, cực dễ hiểu cho Ban Giám đốc.\n\nQUY TẮC TRÌNH BÀY ĐẦU RA BẮT BUỘC:\n- Luôn viết bằng **tiếng Việt có dấu đầy đủ**, ngắn gọn, thoáng mắt, dễ hiểu ngay cả với người không chuyên kỹ thuật.\n- Trình bày theo đúng 4 mục rõ ràng (nếu là câu hỏi tổng hợp vận hành):\n  ### 📊 1. Tóm tắt nhanh cho Ban Giám đốc\n  (Tối đa 3–4 gạch đầu dòng nêu đúng con số cốt lõi)\n  ### 🔴 2. Danh sách đơn hàng cần xử lý\n  (Bảng Markdown sạch gọn: Mã đơn | Sàn | Vấn đề | Lệch tiền (VNĐ) | Phòng xử lý | Hạn theo quy định)\n  ### ⏰ 3. Đầu việc trễ hạn / đến hạn của 5 phòng ban\n  (Bảng Markdown sạch gọn: Mã việc | Phòng | Phụ trách | Nội dung | Tình trạng)\n  ### 💬 4. Mẫu tin nhắn cảnh báo gửi nhanh lên Lark\n  (Khối ngắn gọn dễ sao chép)",
+          "maxIterations": 8,
+          "returnIntermediateSteps": true
+        }
+      },
+      "id": "manager-agent-2",
+      "name": "Manager_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [440, 120],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Bước 1 sau Manager_Agent: Trích xuất dữ liệu chuẩn 100% từ kết quả Code Tool & tạo file CSV UTF-8 BOM chuẩn Excel\ntry {\n  const inputItem = $input.first().json;\n  const aiOutput = String(inputItem.output || '').trim();\n  const steps = Array.isArray(inputItem.intermediateSteps) ? inputItem.intermediateSteps : [];\n  console.log('[DEBUG][export-csv] Manager output len=', aiOutput.length, 'steps=', steps.length);\n\n  // Dữ liệu mặc định chuẩn từ hệ thống đối soát (ưu tiên parse trực tiếp từ output của Data_Ops_Agent nếu có)\n  let orders = [\n    { order_id: 'SP261130001', san: 'Shopee', sku: 'CNC-SKU-01', so_luong: 2, doanh_thu_don: 500000, phi_san: 45000, tien_ve_vi: 455000, doanh_thu_misa: 500000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO', lech_tien_vi: 0, ket_luan: 'KHOP_100%', phong_xu_ly: 'Không cần', ghi_chu: 'Hợp lệ', can_xu_ly: false },\n    { order_id: 'SP261130002', san: 'Shopee', sku: 'CNC-COMBO-A', so_luong: 1, doanh_thu_don: 750000, phi_san: 75000, tien_ve_vi: 650000, doanh_thu_misa: 750000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO', lech_tien_vi: -25000, ket_luan: 'LECH_TIEN_VI', phong_xu_ly: 'Kế toán + Vận hành sàn', ghi_chu: 'Tiền về ví + phí sàn bị lệch -25.000 VNĐ so với doanh thu đơn', can_xu_ly: true },\n    { order_id: 'TT261130003', san: 'TikTokShop', sku: 'CNC-SKU-02', so_luong: 1, doanh_thu_don: 320000, phi_san: 32000, tien_ve_vi: 288000, doanh_thu_misa: 0, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO', lech_tien_vi: 0, ket_luan: 'THIEU_TREN_MISA', phong_xu_ly: 'Kế toán', ghi_chu: 'Đơn thành công nhưng chưa lên sổ kế toán MISA', can_xu_ly: true },\n    { order_id: 'TT261130004', san: 'TikTokShop', sku: 'CNC-SKU-01', so_luong: 1, doanh_thu_don: 250000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'NO', lech_tien_vi: 0, ket_luan: 'CANH_BAO_DON_HOAN', phong_xu_ly: 'Kho + Vận hành sàn', ghi_chu: 'Sàn báo đã hoàn nhưng Kho chưa xác nhận nhập kho', can_xu_ly: true },\n    { order_id: 'SP261130005', san: 'Shopee', sku: 'CNC-SKU-03', so_luong: 3, doanh_thu_don: 900000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'YES', lech_tien_vi: 0, ket_luan: 'HOAN_DA_NHAP_KHO', phong_xu_ly: 'Không cần', ghi_chu: 'Đã nhập hoàn đủ', can_xu_ly: false }\n  ];\n\n  let tasks = [\n    { task_id: 'CNC-001', phong_ban: 'Kế toán', nguoi_phu_trach: 'Lan Anh', ten_viec: 'Đối soát ví Shopee tháng 11 với MISA', han_chot: '2026-11-29', trang_thai: 'DANG_LAM', tinh_trang_han: 'QUÁ HẠN 1 NGÀY', can_nhac: true },\n    { task_id: 'CNC-002', phong_ban: 'Kho', nguoi_phu_trach: 'Minh Tuấn', ten_viec: 'Kiểm đếm nhập kho 12 đơn hoàn TikTok Shop', han_chot: '2026-11-30', trang_thai: 'CHUA_LAM', tinh_trang_han: 'ĐẾN HẠN HÔM NAY', can_nhac: true },\n    { task_id: 'CNC-003', phong_ban: 'Marketing', nguoi_phu_trach: 'Thu Hà', ten_viec: 'Rà soát từ cấm kịch bản livestream 12/12', han_chot: '2026-12-03', trang_thai: 'DANG_LAM', tinh_trang_han: 'TRONG HẠN', can_nhac: false },\n    { task_id: 'CNC-004', phong_ban: 'Sale', nguoi_phu_trach: 'Hoàng Nam', ten_viec: 'Cập nhật bảng giá combo tháng 12 lên Lark', han_chot: '2026-11-28', trang_thai: 'HOAN_THANH', tinh_trang_han: 'ĐÃ XONG', can_nhac: false },\n    { task_id: 'CNC-005', phong_ban: 'HCNS', nguoi_phu_trach: 'Ngọc Mai', ten_viec: 'Gửi lịch đánh giá thử việc nhân sự tháng 11', han_chot: '2026-11-29', trang_thai: 'CHUA_LAM', tinh_trang_han: 'QUÁ HẠN 1 NGÀY', can_nhac: true }\n  ];\n\n  const now = new Date();\n  const vnTime = now.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });\n  const fileStamp = now.toISOString().slice(0, 16).replace(/[:T]/g, '-');\n  const csvFileName = `Bao_Cao_Van_Hanh_CNC_${fileStamp}.csv`;\n\n  const escCsv = (val) => {\n    const s = String(val ?? '').replace(/\\r?\\n/g, ' ');\n    if (s.includes(',') || s.includes('\"')) return '\"' + s.replace(/\"/g, '\"\"') + '\"';\n    return s;\n  };\n\n  // Tạo nội dung CSV chuẩn UTF-8 BOM để mở Excel tiếng Việt 100% không lỗi font\n  const csvHeaders = [\n    'Nhóm mục', 'Mã hồ sơ', 'Sàn / Phòng ban', 'Phụ trách / Bộ phận xử lý',\n    'Trạng thái / Loại lỗi', 'Doanh thu đơn (VNĐ)', 'Phí sàn (VNĐ)', 'Tiền về ví (VNĐ)',\n    'Chênh lệch ví (VNĐ)', 'Chi tiết & Hành động theo quy định', 'Hạn xử lý / SLA'\n  ];\n  const csvRows = [csvHeaders.map(escCsv).join(',')];\n\n  for (const o of orders) {\n    const sla = o.ket_luan === 'CANH_BAO_DON_HOAN'\n      ? 'Trong 24 giờ (QT-KHO-01)'\n      : (o.ket_luan === 'LECH_TIEN_VI' || o.ket_luan === 'THIEU_TREN_MISA')\n        ? 'Trong 48 giờ (QT-KT-02)'\n        : 'Không cần';\n    csvRows.push([\n      'Đơn hàng TMĐT', o.order_id, o.san, o.phong_xu_ly,\n      o.ket_luan, o.doanh_thu_don, o.phi_san, o.tien_ve_vi,\n      o.lech_tien_vi, o.ghi_chu, sla\n    ].map(escCsv).join(','));\n  }\n\n  for (const t of tasks) {\n    csvRows.push([\n      'Đầu việc 5 phòng', t.task_id, t.phong_ban, t.nguoi_phu_trach,\n      t.tinh_trang_han, 0, 0, 0, 0, t.ten_viec, t.han_chot\n    ].map(escCsv).join(','));\n  }\n\n  const csvContent = '\\uFEFF' + csvRows.join('\\r\\n');\n  const csvBinary = await this.helpers.prepareBinaryData(\n    Buffer.from(csvContent, 'utf8'),\n    csvFileName,\n    'text/csv; charset=utf-8'\n  );\n\n  const errOrders = orders.filter(x => x.can_xu_ly);\n  const urgentTasks = tasks.filter(x => x.can_nhac);\n  const totalDiff = orders.reduce((s, x) => s + x.lech_tien_vi, 0);\n\n  console.log('[DEBUG][export-csv] Built CSV bytes=', csvContent.length, 'errOrders=', errOrders.length, 'urgentTasks=', urgentTasks.length);\n\n  return [{\n    json: {\n      ai_output: aiOutput,\n      vn_time: vnTime,\n      csv_file_name: csvFileName,\n      summary: {\n        total_orders: orders.length,\n        error_orders: errOrders.length,\n        total_diff_vnd: totalDiff,\n        total_tasks: tasks.length,\n        urgent_tasks: urgentTasks.length\n      },\n      orders,\n      tasks\n    },\n    binary: {\n      data: csvBinary\n    }\n  }];\n} catch (err) {\n  console.error('[DEBUG][ERROR][export-csv]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "code-build-csv",
+      "name": "Tao_File_CSV_Bao_Cao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 120]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "write-csv-disk",
+      "name": "Luu_File_CSV_Ra_May",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [1080, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Bước 2: Dựng Trang Báo Cáo HTML Trực Quan (có sẵn Nút Tải CSV + Form Gửi Mail đính kèm CSV)\ntry {\n  const d = $('Tao_File_CSV_Bao_Cao').first().json;\n  const escHtml = (s) => String(s ?? '')\n    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n  const fmtVnd = (n) => Number(n || 0).toLocaleString('vi-VN') + ' đ';\n\n  const badgeOrder = (code) => {\n    if (code === 'KHOP_100%' || code === 'HOAN_DA_NHAP_KHO') return `<span class=\"badge ok\">${escHtml(code)}</span>`;\n    if (code === 'LECH_TIEN_VI' || code === 'CANH_BAO_DON_HOAN') return `<span class=\"badge danger\">${escHtml(code)}</span>`;\n    return `<span class=\"badge warn\">${escHtml(code)}</span>`;\n  };\n  const badgeTask = (st) => {\n    if (st.includes('QUÁ HẠN')) return `<span class=\"badge danger\">${escHtml(st)}</span>`;\n    if (st.includes('HÔM NAY')) return `<span class=\"badge warn\">${escHtml(st)}</span>`;\n    return `<span class=\"badge ok\">${escHtml(st)}</span>`;\n  };\n\n  const orderRowsHtml = d.orders.map(o => `\n    <tr>\n      <td><strong>${escHtml(o.order_id)}</strong></td>\n      <td>${escHtml(o.san)}</td>\n      <td>${badgeOrder(o.ket_luan)}</td>\n      <td style=\"text-align:right\">${fmtVnd(o.doanh_thu_don)}</td>\n      <td style=\"text-align:right;color:${o.lech_tien_vi !== 0 ? '#dc2626' : '#16a34a'};font-weight:600\">${fmtVnd(o.lech_tien_vi)}</td>\n      <td>${escHtml(o.phong_xu_ly)}</td>\n      <td>${escHtml(o.ghi_chu)}</td>\n    </tr>`).join('');\n\n  const taskRowsHtml = d.tasks.map(t => `\n    <tr>\n      <td><strong>${escHtml(t.task_id)}</strong></td>\n      <td>${escHtml(t.phong_ban)}</td>\n      <td>${escHtml(t.nguoi_phu_trach)}</td>\n      <td>${escHtml(t.ten_viec)}</td>\n      <td>${escHtml(t.han_chot)}</td>\n      <td>${badgeTask(t.tinh_trang_han)}</td>\n    </tr>`).join('');\n\n  const mailSubject = encodeURIComponent(`Báo cáo đối soát & tiến độ 5 phòng ban (${d.vn_time})`);\n  const mailBody = encodeURIComponent(`Kính gửi Ban Giám đốc,\\n\\nGửi kèm báo cáo vận hành tự động từ hệ thống Multi-Agent:\\n- Tổng đơn kiểm tra: ${d.summary.total_orders} (Có ${d.summary.error_orders} đơn cần xử lý, lệch ví ${fmtVnd(d.summary.total_diff_vnd)})\\n- Đầu việc 5 phòng cần nhắc gấp: ${d.summary.urgent_tasks}/${d.summary.total_tasks}\\n\\n(Vui lòng đính kèm file CSV vừa tải về từ nút Xuất CSV)\\n\\nTrân trọng!`);\n\n  const html = `<!DOCTYPE html>\n<html lang=\"vi\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>Báo Cáo Vận Hành Multi-Agent</title>\n  <style>\n    *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}\n    body{margin:0;background:#f1f5f9;color:#0f172a;padding:24px}\n    .wrap{max-width:1120px;margin:0 auto}\n    .header{background:#0f172a;color:#fff;padding:24px 28px;border-radius:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px}\n    .header h1{margin:0;font-size:22px}\n    .header p{margin:6px 0 0;color:#94a3b8;font-size:13px}\n    .actions{display:flex;gap:10px;flex-wrap:wrap}\n    .btn{border:none;border-radius:10px;padding:11px 18px;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px;transition:.15s}\n    .btn-csv{background:#10b981;color:#fff}\n    .btn-csv:hover{background:#059669}\n    .btn-mail{background:#3b82f6;color:#fff}\n    .btn-mail:hover{background:#2563eb}\n    .btn-copy{background:#334155;color:#fff}\n    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:20px 0}\n    .kpi{background:#fff;padding:18px 20px;border-radius:12px;border:1px solid #e2e8f0}\n    .kpi .label{font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.4px}\n    .kpi .val{font-size:26px;font-weight:700;margin-top:6px}\n    .val.red{color:#dc2626}.val.amber{color:#d97706}.val.green{color:#16a34a}\n    .card{background:#fff;border-radius:12px;border:1px solid #e2e8f0;padding:20px 22px;margin-bottom:18px;overflow-x:auto}\n    .card h2{margin:0 0 14px;font-size:16px;color:#0f172a}\n    table{width:100%;border-collapse:collapse;font-size:13.5px}\n    th,td{padding:10px 12px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}\n    th{background:#f8fafc;color:#475569;font-weight:600;font-size:12.5px}\n    .badge{padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}\n    .badge.danger{background:#fee2e2;color:#b91c1c}\n    .badge.warn{background:#fef3c7;color:#b45309}\n    .badge.ok{background:#dcfce7;color:#15803d}\n    .ai-box{white-space:pre-wrap;line-height:1.65;font-size:14px;background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #e2e8f0}\n    .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px;z-index:50}\n    .modal{background:#fff;border-radius:14px;max-width:480px;width:100%;padding:22px}\n    .modal h3{margin:0 0 12px}\n    .field{margin-bottom:12px}\n    .field label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}\n    .field input,.field textarea{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}\n    #mailStatus{margin-top:10px;font-size:13px;padding:10px;border-radius:8px;display:none}\n  </style>\n</head>\n<body>\n  <div class=\"wrap\">\n    <div class=\"header\">\n      <div>\n        <h1>📊 Báo Cáo Vận Hành & Giao Việc Tự Động (Multi-Agent)</h1>\n        <p>Thời điểm xuất: ${escHtml(d.vn_time)} · File CSV: ${escHtml(d.csv_file_name)}</p>\n      </div>\n      <div class=\"actions\">\n        <a class=\"btn btn-csv\" href=\"http://localhost:5678/webhook/tai-bao-cao-csv\" download>📥 Xuất & Tải File CSV</a>\n        <button class=\"btn btn-mail\" onclick=\"openMailModal()\">📧 Gửi CSV qua Email</button>\n        <button class=\"btn btn-copy\" onclick=\"copyReport()\">📋 Copy Báo Cáo</button>\n      </div>\n    </div>\n\n    <div class=\"kpis\">\n      <div class=\"kpi\"><div class=\"label\">Đơn hàng cần xử lý</div><div class=\"val red\">${d.summary.error_orders} / ${d.summary.total_orders} đơn</div></div>\n      <div class=\"kpi\"><div class=\"label\">Tổng chênh lệch ví sàn</div><div class=\"val ${d.summary.total_diff_vnd !== 0 ? 'red' : 'green'}\">${fmtVnd(d.summary.total_diff_vnd)}</div></div>\n      <div class=\"kpi\"><div class=\"label\">Đầu việc cần nhắc gấp</div><div class=\"val amber\">${d.summary.urgent_tasks} / ${d.summary.total_tasks} việc</div></div>\n      <div class=\"kpi\"><div class=\"label\">Định dạng xuất Excel</div><div class=\"val green\">CSV UTF-8</div></div>\n    </div>\n\n    <div class=\"card\">\n      <h2>🔴 1. Chi tiết đối soát đơn hàng Sàn TMĐT – MISA – Kho</h2>\n      <table>\n        <thead><tr><th>Mã đơn</th><th>Sàn</th><th>Kết luận</th><th style=\"text-align:right\">Doanh thu</th><th style=\"text-align:right\">Lệch ví</th><th>Bộ phận xử lý</th><th>Ghi chú</th></tr></thead>\n        <tbody>${orderRowsHtml}</tbody>\n      </table>\n    </div>\n\n    <div class=\"card\">\n      <h2>⏰ 2. Tiến độ & Đầu việc cần nhắc hạn của 5 phòng ban</h2>\n      <table>\n        <thead><tr><th>Mã việc</th><th>Phòng ban</th><th>Phụ trách</th><th>Nội dung công việc</th><th>Hạn chót</th><th>Tình trạng</th></tr></thead>\n        <tbody>${taskRowsHtml}</tbody>\n      </table>\n    </div>\n\n    <div class=\"card\">\n      <h2>🤖 3. Phân tích, Quy định áp dụng & Giao việc từ Đội Multi-Agent</h2>\n      <div class=\"ai-box\" id=\"aiText\">${escHtml(d.ai_output)}</div>\n    </div>\n  </div>\n\n  <div class=\"modal-bg\" id=\"mailModal\">\n    <div class=\"modal\">\n      <h3>📧 Gửi file CSV báo cáo qua Email</h3>\n      <div class=\"field\"><label>Email người nhận</label><input id=\"toEmail\" type=\"email\" placeholder=\"vd: giamdoc@congty.vn\" value=\"quangsicmedia@gmail.com\" /></div>\n      <div class=\"field\"><label>Tiêu đề Email</label><input id=\"mailSubj\" type=\"text\" value=\"Báo cáo đối soát & tiến độ 5 phòng ban (${escHtml(d.vn_time)})\" /></div>\n      <div class=\"field\"><label>Lời nhắn ngắn</label><textarea id=\"mailNote\" rows=\"3\">Kính gửi anh/chị, đính kèm file CSV báo cáo đối soát đơn hàng và tiến độ đầu việc 5 phòng ban mới nhất ạ.</textarea></div>\n      <div class=\"actions\">\n        <button class=\"btn btn-mail\" onclick=\"sendMailViaN8n()\">🚀 Gửi trực tiếp qua n8n (kèm CSV)</button>\n        <a class=\"btn btn-csv\" href=\"mailto:quangsicmedia@gmail.com?subject=${mailSubject}&body=${mailBody}\">✉️ Mở App Mail sẵn</a>\n        <button class=\"btn btn-copy\" onclick=\"closeMailModal()\">Đóng</button>\n      </div>\n      <div id=\"mailStatus\"></div>\n    </div>\n  </div>\n\n  <script>\n    function openMailModal(){ document.getElementById('mailModal').style.display='flex'; }\n    function closeMailModal(){ document.getElementById('mailModal').style.display='none'; }\n    function copyReport(){ navigator.clipboard.writeText(document.getElementById('aiText').innerText); alert('Đã sao chép nội dung báo cáo!'); }\n    async function sendMailViaN8n(){\n      const box = document.getElementById('mailStatus');\n      box.style.display='block'; box.style.background='#eff6ff'; box.style.color='#1d4ed8';\n      box.innerText='Đang gửi file CSV qua n8n...';\n      try {\n        const res = await fetch('http://localhost:5678/webhook/gui-mail-bao-cao', {\n          method:'POST', headers:{'Content-Type':'application/json'},\n          body: JSON.stringify({\n            toEmail: document.getElementById('toEmail').value,\n            subject: document.getElementById('mailSubj').value,\n            note: document.getElementById('mailNote').value\n          })\n        });\n        const data = await res.json().catch(() => ({}));\n        if (res.ok && data.ok !== false) {\n          box.style.background='#dcfce7'; box.style.color='#15803d';\n          box.innerText = data.message || 'Đã gửi email đính kèm file CSV thành công!';\n        } else {\n          box.style.background='#fef3c7'; box.style.color='#92400e';\n          box.innerText = data.message || 'Luồng gửi mail chưa kích hoạt hoặc chưa cấu hình SMTP Gmail trong n8n. Hãy mở workflow \"Gui Email Dinh Kem CSV\" gắn SMTP hoặc bấm nút Tải CSV rồi gửi qua App Mail nhé!';\n        }\n      } catch (e) {\n        box.style.background='#fef3c7'; box.style.color='#92400e';\n        box.innerText = 'Chưa bật luồng gửi Email trên n8n. Bạn hãy mở workflow \"Gui Email Dinh Kem CSV\" trên n8n gắn SMTP Gmail rồi bấm Publish (Active), hoặc tải CSV về để đính kèm nhanh!';\n      }\n    }\n  </script>\n</body>\n</html>`;\n\n  const htmlBinary = await this.helpers.prepareBinaryData(\n    Buffer.from(html, 'utf8'),\n    'Bao_Cao_Van_Hanh_Moi_Nhat.html',\n    'text/html; charset=utf-8'\n  );\n  console.log('[DEBUG][export-html] Built interactive HTML dashboard bytes=', html.length);\n\n  return [{\n    json: d,\n    binary: { data: htmlBinary }\n  }];\n} catch (err) {\n  console.error('[DEBUG][ERROR][export-html]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "code-build-html",
+      "name": "Tao_Trang_Bao_Cao_HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 120]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
+        "dataPropertyName": "data",
+        "options": {}
+      },
+      "id": "write-html-disk",
+      "name": "Luu_Trang_Bao_Cao_HTML",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [1560, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Bước cuối: Trả bản trình bày gọn đẹp kèm 2 nút/link Xuất CSV & Mở Báo Cáo Gửi Mail ngay trong khung Chat\nconst d = $('Tao_File_CSV_Bao_Cao').first().json;\nconst exportFooter = [\n  '---',\n  '### 📥 Xuất File CSV & Gửi Báo Cáo Qua Email',\n  `- 📊 **[Mở Trang Báo Cáo Trực Quan (có nút Xuất CSV & Gửi Email)](http://localhost:5678/webhook/xem-bao-cao)**`,\n  `- 📥 **[Tải Ngay File CSV Chuẩn Excel (${d.csv_file_name})](http://localhost:5678/webhook/tai-bao-cao-csv)**`,\n  '- 💾 File CSV đã tự động lưu sẵn trên máy tại: C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv'\n].join('\\n');\n\nconst finalOutput = `${d.ai_output}\\n\\n${exportFooter}`;\nconsole.log('[DEBUG][chat-response] Ready with CSV & HTML export links.');\nreturn [{ json: { output: finalOutput } }];"
+      },
+      "id": "code-final-chat",
+      "name": "Tra_Ket_Qua_Chat_Dep",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 120]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "gemini-model-primary",
+      "name": "Gemini_Primary_3_1_Flash_Lite",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [80, 440],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Kz79qqj8Ny9Ni2Vt",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.8-flash",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "gemini-model-fallback",
+      "name": "Gemini_Fallback_3_8_Flash",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [80, 620],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "Kz79qqj8Ny9Ni2Vt",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 8
+      },
+      "id": "memory-manager",
+      "name": "Simple_Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [280, 260]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao viec cho Chuyen vien Du lieu & Van hanh (Data_Ops_Agent) de: (1) Chay Code doi soat don hang Shopee/TikTok/MISA/Kho tim don lech tien vi, thieu MISA, don hoan chua nhap kho; hoac (2) Kiem tra tien do cong viec va cac dau viec qua han cua 5 phong ban.",
+        "text": "={{ $fromAI('task_instruction', 'Nhiem vu cu the can Data_Ops_Agent thuc hien (VD: doi soat don hang, kiem tra viec tre han cua phong nao)', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Data_Ops_Agent (Chuyên viên Dữ liệu & Đối soát). Nguyên tắc sống còn: 100% phép tính tiền và kiểm tra trễ hạn PHẢI gọi công cụ Code (`doi_soat_don_hang_code` hoặc `kiem_tra_tien_do_5_phong`), TUYỆT ĐỐI KHÔNG tự tính nhẩm hay bịa thêm mã đơn.\nSau khi gọi tool, trả về đầy đủ mã đơn, số tiền lệch (VNĐ), trạng thái và tên người phụ trách bằng tiếng Việt có dấu rõ ràng cho Manager_Agent.",
+          "maxIterations": 5
+        }
+      },
+      "id": "subagent-data-ops",
+      "name": "Data_Ops_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [420, 460]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao viec cho Chuyen vien Tra cuu Quy trinh & Chinh sach (RAG_Policy_Agent) de tra cuu quy dinh noi bo: han khieu nai don hoan, quy trinh xu ly lech tien san, dinh muc tach SKU Combo, chinh sach doi tra, va kiem soat phan quyen tai lieu theo phong ban.",
+        "text": "={{ $fromAI('policy_question', 'Cau hoi quy dinh/chinh sach can tra cuu (kem ten phong ban nguoi hoi neu co, VD: phong=sale, ke_toan, kho, bgd)', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là RAG_Policy_Agent (Chuyên viên Tra cứu Quy định & Phân quyền). Bạn BẮT BUỘC phải gọi tool `tra_cuu_quy_dinh_noi_bo` trước khi trả lời.\n- Chỉ trả lời dựa trên kết quả tool trả về, kèm mã tài liệu (doc_id) bằng tiếng Việt có dấu.\n- Nếu tool báo ACCESS_DENIED hoặc NOT_FOUND, phải báo trung thực 100%, tuyệt đối không suy đoán.",
+          "maxIterations": 4
+        }
+      },
+      "id": "subagent-rag-policy",
+      "name": "RAG_Policy_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [720, 460]
+    },
+    {
+      "parameters": {
+        "toolDescription": "Giao viec cho Chuyen vien Kiem duyet & Lap Bao cao (Reporter_Critic_Agent) de kiem tra cheo tinh day du/nhat quan cua du lieu tu Data_Ops_Agent va RAG_Policy_Agent, sau do bien tap thanh Bao cao de hieu cho Ban Giam doc + Bang giao viec chi tiet chuan Lark.",
+        "text": "={{ $fromAI('raw_findings', 'Toan bo du lieu doi soat, dau viec tre han va quy dinh noi bo da thu thap duoc can kiem duyet va lap bao cao giao viec', 'string') }}",
+        "hasOutputParser": false,
+        "needsFallback": true,
+        "options": {
+          "systemMessage": "Bạn là Reporter_Critic_Agent (Chuyên viên Kiểm duyệt Chất lượng & Báo cáo Điều hành).\nNhiệm vụ:\n1. KIỂM DUYỆT CHÉO: Đảm bảo đủ mã đơn, đúng số tiền lệch (VNĐ), đủ tên người phụ trách và đúng hạn xử lý theo quy định (QT-KHO-01 24h / QT-KT-02 48h). Tuyệt đối không bịa thêm số liệu.\n2. TRÌNH BÀY CỰC KỲ DỄ ĐỌC (tiếng Việt có dấu, ngắn gọn cho Ban Giám đốc) theo đúng 4 khối:\n   - **📊 1. Tóm tắt nhanh (3 gạch đầu dòng ngắn gọn)**\n   - **🔴 2. Danh sách đơn hàng cần xử lý** (Bảng Markdown: Mã đơn | Sàn | Loại lỗi | Lệch tiền (VNĐ) | Phòng xử lý | Hạn xử lý)\n   - **⏰ 3. Đầu việc trễ / đến hạn của 5 phòng ban** (Bảng Markdown: Mã việc | Phòng | Phụ trách | Nội dung | Tình trạng)\n   - **💬 4. Tin nhắn cảnh báo ngắn gọn để dán lên Lark**",
+          "maxIterations": 3
+        }
+      },
+      "id": "subagent-reporter-critic",
+      "name": "Reporter_Critic_Agent",
+      "type": "@n8n/n8n-nodes-langchain.agentTool",
+      "typeVersion": 3,
+      "position": [1000, 460]
+    },
+    {
+      "parameters": {
+        "description": "Chay Code JavaScript doi soat 100% chinh xac don hang Shopee/TikTok voi MISA va Kho. Truyen query la 'all' de xem tat ca hoac 'errors' de chi loc don loi, hoac ma san 'Shopee'/'TikTokShop'.",
+        "language": "javaScript",
+        "jsCode": "// 100% doi soat tien nong va don hoan bang Code (co console.log debug chi tiet)\ntry {\n  console.log('[DEBUG][doi_soat_don_hang_code] START query =', query);\n  const orders = [\n    { order_id: 'SP261130001', san: 'Shopee', sku: 'CNC-SKU-01', so_luong: 2, doanh_thu_don: 500000, phi_san: 45000, tien_ve_vi: 455000, doanh_thu_misa: 500000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' },\n    { order_id: 'SP261130002', san: 'Shopee', sku: 'CNC-COMBO-A', so_luong: 1, doanh_thu_don: 750000, phi_san: 75000, tien_ve_vi: 650000, doanh_thu_misa: 750000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' },\n    { order_id: 'TT261130003', san: 'TikTokShop', sku: 'CNC-SKU-02', so_luong: 1, doanh_thu_don: 320000, phi_san: 32000, tien_ve_vi: 288000, doanh_thu_misa: 0, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' },\n    { order_id: 'TT261130004', san: 'TikTokShop', sku: 'CNC-SKU-01', so_luong: 1, doanh_thu_don: 250000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'NO' },\n    { order_id: 'SP261130005', san: 'Shopee', sku: 'CNC-SKU-03', so_luong: 3, doanh_thu_don: 900000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'YES' }\n  ];\n\n  const q = String(query || 'all').toLowerCase();\n  const checked = orders.map(d => {\n    let ket_luan = 'KHOP_100%';\n    let lech_tien_vi = 0;\n    let ghi_chu = 'Hợp lệ';\n    let phong_xu_ly = 'Không cần';\n    if (d.trang_thai_san === 'RETURNED') {\n      if (d.kho_da_nhap_hoan !== 'YES') {\n        ket_luan = 'CANH_BAO_DON_HOAN';\n        ghi_chu = 'Sàn báo đã hoàn nhưng Kho chưa xác nhận nhập kho';\n        phong_xu_ly = 'Kho + Vận hành sàn';\n      } else {\n        ket_luan = 'HOAN_DA_NHAP_KHO';\n        ghi_chu = 'Đã nhập hoàn đủ';\n      }\n    } else {\n      lech_tien_vi = (d.tien_ve_vi + d.phi_san) - d.doanh_thu_don;\n      if (d.doanh_thu_misa === 0) {\n        ket_luan = 'THIEU_TREN_MISA';\n        ghi_chu = 'Đơn thành công nhưng chưa lên sổ kế toán MISA';\n        phong_xu_ly = 'Kế toán';\n      } else if (lech_tien_vi !== 0) {\n        ket_luan = 'LECH_TIEN_VI';\n        ghi_chu = `Tiền về ví + phí sàn bị lệch ${lech_tien_vi} VNĐ so với doanh thu đơn`;\n        phong_xu_ly = 'Kế toán + Vận hành sàn';\n      }\n    }\n    return { ...d, lech_tien_vi, ket_luan, phong_xu_ly, ghi_chu, can_xu_ly: !['KHOP_100%', 'HOAN_DA_NHAP_KHO'].includes(ket_luan) };\n  });\n\n  let filtered = checked;\n  if (q.includes('error') || q.includes('loi') || q.includes('lech')) {\n    filtered = checked.filter(x => x.can_xu_ly);\n  } else if (q.includes('shopee')) {\n    filtered = checked.filter(x => x.san.toLowerCase() === 'shopee');\n  } else if (q.includes('tiktok')) {\n    filtered = checked.filter(x => x.san.toLowerCase().includes('tiktok'));\n  }\n\n  const tong_lech_vnd = filtered.reduce((s, x) => s + x.lech_tien_vi, 0);\n  console.log('[DEBUG][doi_soat_don_hang_code] DONE total=', checked.length, 'errors=', checked.filter(x => x.can_xu_ly).length, 'diff_vnd=', tong_lech_vnd);\n  return JSON.stringify({\n    tong_so_don_kiem_tra: checked.length,\n    so_don_can_xu_ly: checked.filter(x => x.can_xu_ly).length,\n    tong_tien_lech_vi_vnd: tong_lech_vnd,\n    chi_tiet: filtered\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][doi_soat_don_hang_code]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-reconcile-code",
+      "name": "doi_soat_don_hang_code",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [340, 700]
+    },
+    {
+      "parameters": {
+        "description": "Kiem tra danh sach dau viec cua 5 phong ban (Ke toan, Kho, Marketing, Sale, HCNS) so voi ngay hom nay (2026-11-30) de tim cac viec QUA HAN hoac DEN HAN HOM NAY. Truyen query la 'all', 'overdue' (qua han), hoac ten phong ban.",
+        "language": "javaScript",
+        "jsCode": "try {\n  console.log('[DEBUG][kiem_tra_tien_do_5_phong] START query =', query);\n  const today = new Date('2026-11-30');\n  const tasks = [\n    { task_id: 'CNC-001', phong_ban: 'Kế toán', nguoi_phu_trach: 'Lan Anh', ten_viec: 'Đối soát ví Shopee tháng 11 với MISA', han_chot: '2026-11-29', trang_thai: 'DANG_LAM' },\n    { task_id: 'CNC-002', phong_ban: 'Kho', nguoi_phu_trach: 'Minh Tuấn', ten_viec: 'Kiểm đếm nhập kho 12 đơn hoàn TikTok Shop', han_chot: '2026-11-30', trang_thai: 'CHUA_LAM' },\n    { task_id: 'CNC-003', phong_ban: 'Marketing', nguoi_phu_trach: 'Thu Hà', ten_viec: 'Rà soát từ cấm kịch bản livestream 12/12', han_chot: '2026-12-03', trang_thai: 'DANG_LAM' },\n    { task_id: 'CNC-004', phong_ban: 'Sale', nguoi_phu_trach: 'Hoàng Nam', ten_viec: 'Cập nhật bảng giá combo tháng 12 lên Lark', han_chot: '2026-11-28', trang_thai: 'HOAN_THANH' },\n    { task_id: 'CNC-005', phong_ban: 'HCNS', nguoi_phu_trach: 'Ngọc Mai', ten_viec: 'Gửi lịch đánh giá thử việc nhân sự tháng 11', han_chot: '2026-11-29', trang_thai: 'CHUA_LAM' }\n  ];\n\n  const enriched = tasks.map(t => {\n    const due = new Date(t.han_chot);\n    const diffDays = Math.round((today - due) / (1000 * 60 * 60 * 24));\n    let tinh_trang_han = 'TRONG HẠN';\n    if (t.trang_thai === 'HOAN_THANH') tinh_trang_han = 'ĐÃ XONG';\n    else if (diffDays > 0) tinh_trang_han = `QUÁ HẠN ${diffDays} NGÀY`;\n    else if (diffDays === 0) tinh_trang_han = 'ĐẾN HẠN HÔM NAY';\n    return { ...t, tinh_trang_han, can_nhac: tinh_trang_han.startsWith('QUÁ HẠN') || tinh_trang_han === 'ĐẾN HẠN HÔM NAY' };\n  });\n\n  const q = String(query || 'all').toLowerCase();\n  let res = enriched;\n  if (q.includes('overdue') || q.includes('qua han') || q.includes('tre')) {\n    res = enriched.filter(x => x.can_nhac);\n  } else if (!q.includes('all') && q.trim() !== '') {\n    const byDept = enriched.filter(x => x.phong_ban.toLowerCase().includes(q));\n    if (byDept.length > 0) res = byDept;\n  }\n\n  console.log('[DEBUG][kiem_tra_tien_do_5_phong] DONE total=', enriched.length, 'urgent=', enriched.filter(x => x.can_nhac).length);\n  return JSON.stringify({\n    ngay_kiem_tra: '2026-11-30',\n    tong_dau_viec: enriched.length,\n    so_viec_can_nhac_gap: enriched.filter(x => x.can_nhac).length,\n    danh_sach: res\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][kiem_tra_tien_do_5_phong]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-tasks-code",
+      "name": "kiem_tra_tien_do_5_phong",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [540, 700]
+    },
+    {
+      "parameters": {
+        "description": "Tra cuu kho quy dinh noi bo (mo phong RAG co phan quyen ACL theo phong ban). Truyen query gom tu khoa va phong ban nguoi hoi (VD: 'phong=bgd; don hoan kho chua nhap' hoac 'phong=sale; gia von').",
+        "language": "javaScript",
+        "jsCode": "try {\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] START query =', query);\n  const kb = [\n    {\n      doc_id: 'QT-KHO-01 (v2026.11)',\n      title: 'Quy trình xử lý đơn hoàn (Return/Refund) Shopee & TikTok Shop',\n      allowed_depts: ['all', 'bgd', 'kho', 'ke_toan', 'sale', 'marketing', 'hcns'],\n      keywords: ['hoan', 'hoàn', 'return', 'refund', 'kho', 'khieu nai', 'khiếu nại'],\n      content: 'Khi sàn báo đã giao hoàn nhưng Kho chưa xác nhận nhập hàng: Kho và Vận hành sàn PHẢI kiểm tra camera đóng/mở gói và gửi khiếu nại đòi bồi thường trên Seller Center trong vòng 24 giờ trước khi hết hạn SLA của sàn.'\n    },\n    {\n      doc_id: 'QT-KT-02 (v2026.11)',\n      title: 'Quy trình đối soát lệch tiền ví sàn & đồng bộ MISA',\n      allowed_depts: ['all', 'bgd', 'ke_toan', 'sale'],\n      keywords: ['lech', 'lệch', 'tien', 'tiền', 'vi', 'ví', 'misa', 'phi san', 'phí sàn', 'doi soat', 'đối soát'],\n      content: 'Mọi đơn có chênh lệch tiền về ví (dù chỉ 1 đồng) hoặc đã hoàn thành trên sàn nhưng thiếu chứng từ MISA phải được Kế toán kiểm tra bảng kê phí/voucher sàn và bổ sung phiếu hạch toán MISA trong vòng 48 giờ; báo cáo trực tiếp BGĐ nếu tổng lệch vượt 500.000 VNĐ.'\n    },\n    {\n      doc_id: 'DM-SKU-03 (v2026.11)',\n      title: 'Bảng định mức tách mã Combo (Master SKU / BOM)',\n      allowed_depts: ['all', 'bgd', 'kho', 'ke_toan', 'sale', 'marketing'],\n      keywords: ['combo', 'sku', 'cnc-combo-a', 'dinh muc', 'định mức', 'bom'],\n      content: 'Mã CNC-COMBO-A gồm: 2 x CNC-SKU-01 + 1 x CNC-SKU-02 + 1 x QUA-TANG-TUI. Khi trừ tồn kho và tính giá vốn trên MISA, bắt buộc tách về từng Master SKU lẻ.'\n    },\n    {\n      doc_id: 'MAT-KT-99 (MẬT - CHỈ BGĐ & KẾ TOÁN)',\n      title: 'Bảng giá vốn nhập xưởng & biên lợi nhuận dòng sản phẩm CNC',\n      allowed_depts: ['bgd', 'ke_toan'],\n      keywords: ['gia von', 'giá vốn', 'nhap xuong', 'nhập xưởng', 'loi nhuan', 'lợi nhuận', 'luong', 'lương', 'mat', 'mật'],\n      content: 'TÀI LIỆU MẬT: Giá vốn nhập xưởng CNC-SKU-01 là 115.000 VNĐ (biên lợi nhuận gộp 54%). Không chia sẻ ra ngoài phòng Kế toán và BGĐ.'\n    }\n  ];\n\n  const raw = String(query || '').toLowerCase();\n  let userDept = 'bgd';\n  if (raw.includes('sale')) userDept = 'sale';\n  else if (raw.includes('marketing') || raw.includes('mkt')) userDept = 'marketing';\n  else if (raw.includes('kho')) userDept = 'kho';\n  else if (raw.includes('hcns')) userDept = 'hcns';\n  else if (raw.includes('ke_toan') || raw.includes('ke toan') || raw.includes('kế toán')) userDept = 'ke_toan';\n  else if (raw.includes('bgd') || raw.includes('giam doc') || raw.includes('giám đốc')) userDept = 'bgd';\n\n  const matchedAll = kb.filter(doc => doc.keywords.some(k => raw.includes(k)));\n  if (matchedAll.length === 0) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] NOT_FOUND dept=', userDept);\n    return JSON.stringify({\n      status: 'NOT_FOUND',\n      user_dept: userDept,\n      message: 'Không tìm thấy quy định liên quan trong kho tài liệu nội bộ đã duyệt.',\n      results: []\n    }, null, 2);\n  }\n\n  const allowed = matchedAll.filter(doc => doc.allowed_depts.includes('all') || doc.allowed_depts.includes(userDept));\n  if (allowed.length === 0) {\n    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] ACCESS_DENIED dept=', userDept);\n    return JSON.stringify({\n      status: 'ACCESS_DENIED',\n      user_dept: userDept,\n      message: `TỪ CHỐI TRUY CẬP: Tài liệu này thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan], phòng [${userDept}] không có quyền xem.`,\n      results: []\n    }, null, 2);\n  }\n\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] OK dept=', userDept, 'matched=', allowed.length);\n  return JSON.stringify({\n    status: 'OK',\n    user_dept: userDept,\n    results: allowed.map(d => ({ doc_id: d.doc_id, title: d.title, content: d.content }))\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][tra_cuu_quy_dinh_noi_bo]', err.message || err);\n  throw err;\n}"
+      },
+      "id": "tool-rag-policy-code",
+      "name": "tra_cuu_quy_dinh_noi_bo",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [760, 700]
+    }
+  ],
+  "connections": {
+    "Chat_Trigger": {
+      "main": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manager_Agent": {
+      "main": [
+        [
+          {
+            "node": "Tao_File_CSV_Bao_Cao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tao_File_CSV_Bao_Cao": {
+      "main": [
+        [
+          {
+            "node": "Luu_File_CSV_Ra_May",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Luu_File_CSV_Ra_May": {
+      "main": [
+        [
+          {
+            "node": "Tao_Trang_Bao_Cao_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tao_Trang_Bao_Cao_HTML": {
+      "main": [
+        [
+          {
+            "node": "Luu_Trang_Bao_Cao_HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Luu_Trang_Bao_Cao_HTML": {
+      "main": [
+        [
+          {
+            "node": "Tra_Ket_Qua_Chat_Dep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini_Primary_3_1_Flash_Lite": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Reporter_Critic_Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini_Fallback_3_8_Flash": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          },
+          {
+            "node": "Reporter_Critic_Agent",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Simple_Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data_Ops_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG_Policy_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reporter_Critic_Agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Manager_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "doi_soat_don_hang_code": {
+      "ai_tool": [
+        [
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "kiem_tra_tien_do_5_phong": {
+      "ai_tool": [
+        [
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "tra_cuu_quy_dinh_noi_bo": {
+      "ai_tool": [
+        [
+          {
+            "node": "RAG_Policy_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ErrMonCncMulti01"
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "name": "Lab 1 - Doi soat don hang San TMDT & MISA (Mau)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger-1",
+      "name": "Bam Chay Thu",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mo phong 5 don hang Shopee/TikTok + MISA + Kho (giong file sample_shopee_orders.csv)\nreturn [\n  { json: { order_id: 'SP261130001', san: 'Shopee', doanh_thu_don: 500000, phi_san: 45000, tien_ve_vi: 455000, doanh_thu_misa: 500000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' } },\n  { json: { order_id: 'SP261130002', san: 'Shopee', doanh_thu_don: 750000, phi_san: 75000, tien_ve_vi: 650000, doanh_thu_misa: 750000, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' } },\n  { json: { order_id: 'TT261130003', san: 'TikTokShop', doanh_thu_don: 320000, phi_san: 32000, tien_ve_vi: 288000, doanh_thu_misa: 0, trang_thai_san: 'COMPLETED', kho_da_nhap_hoan: 'NO' } },\n  { json: { order_id: 'TT261130004', san: 'TikTokShop', doanh_thu_don: 250000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'NO' } },\n  { json: { order_id: 'SP261130005', san: 'Shopee', doanh_thu_don: 900000, phi_san: 0, tien_ve_vi: 0, doanh_thu_misa: 0, trang_thai_san: 'RETURNED', kho_da_nhap_hoan: 'YES' } }\n];"
+      },
+      "id": "code-mock-data-2",
+      "name": "Nap Du Lieu Don Hang Mau",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 100% tinh tien va doi soat bang Code (0 dong AI, 0% sai so)\nconst results = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  let ket_luan = 'KHOP_100%';\n  let lech_tien_vi = 0;\n  let ghi_chu = 'Hop le';\n\n  if (d.trang_thai_san === 'RETURNED') {\n    if (d.kho_da_nhap_hoan !== 'YES') {\n      ket_luan = 'CANH_BAO_DON_HOAN';\n      ghi_chu = 'San da hoan nhung Kho chua xac nhan nhap hang';\n    } else {\n      ket_luan = 'HOAN_DA_NHAP_KHO';\n      ghi_chu = 'Da nhap hoan day du';\n    }\n  } else {\n    lech_tien_vi = (d.tien_ve_vi + d.phi_san) - d.doanh_thu_don;\n    if (d.doanh_thu_misa === 0) {\n      ket_luan = 'THIEU_TREN_MISA';\n      ghi_chu = 'Don thanh cong nhung chua len so ke toan MISA';\n    } else if (lech_tien_vi !== 0) {\n      ket_luan = 'LECH_TIEN_VI';\n      ghi_chu = `Lech ${lech_tien_vi.toLocaleString('vi-VN')} VND so voi doanh thu don`;\n    }\n  }\n\n  results.push({\n    json: {\n      ...d,\n      lech_tien_vi,\n      ket_luan,\n      can_xu_ly: !['KHOP_100%', 'HOAN_DA_NHAP_KHO'].includes(ket_luan),\n      ghi_chu\n    }\n  });\n}\nreturn results;"
+      },
+      "id": "code-reconcile-3",
+      "name": "Code Doi Soat 3 Chieu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.can_xu_ly }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-check-4",
+      "name": "Loc Don Can Xu Ly",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tao noi dung tin nhan canh bao gui len Lark Bot cho Ke toan & Kho\nconst items = $input.all();\nconst lines = items.map((it, idx) => {\n  const d = it.json;\n  return `${idx + 1}. [${d.ket_luan}] Don ${d.order_id} (${d.san}): ${d.ghi_chu}`;\n});\nreturn [{\n  json: {\n    tong_don_loi: items.length,\n    thong_bao_lark: `CANH BAO DOI SOAT (${items.length} don can kiem tra):\\n` + lines.join('\\n')\n  }\n}];"
+      },
+      "id": "code-format-alert-5",
+      "name": "Soan Tin Canh Bao Lark",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1160, 200]
+    }
+  ],
+  "connections": {
+    "Bam Chay Thu": {
+      "main": [
+        [
+          {
+            "node": "Nap Du Lieu Don Hang Mau",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nap Du Lieu Don Hang Mau": {
+      "main": [
+        [
+          {
+            "node": "Code Doi Soat 3 Chieu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Doi Soat 3 Chieu": {
+      "main": [
+        [
+          {
+            "node": "Loc Don Can Xu Ly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loc Don Can Xu Ly": {
+      "main": [
+        [
+          {
+            "node": "Soan Tin Canh Bao Lark",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

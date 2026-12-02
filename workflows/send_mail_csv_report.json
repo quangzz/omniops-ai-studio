@@ -1,0 +1,117 @@
+{
+  "id": "SendMailCsvCnc01",
+  "name": "Gui Email Dinh Kem CSV Bao Cao (Gan SMTP Gmail)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## HUONG DAN BAT GUI EMAIL TU DONG (30 GIAY)\n1. Bam dup vao node **Gui_Mail_Dinh_Kem_CSV** -> tao **SMTP Credential** (Gmail: Host `smtp.gmail.com`, Port `465`, SSL/TLS `ON`, User = email Gmail cua ban, Password = **App Password 16 ky tu** cua Google).\n2. Bam **Save** va gat nut **Publish / Active** o goc phai tren cung.\n3. Tu gio bam nut **Gui truc tiep qua n8n (kem CSV)** tren trang Bao cao se tu gui Email dinh kem file CSV ngay lap tuc!",
+        "height": 220,
+        "width": 760,
+        "color": 3
+      },
+      "id": "sticky-mail-guide",
+      "name": "Huong dan cau hinh Gmail SMTP",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [140, 20]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gui-mail-bao-cao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-send-mail",
+      "webhookId": "a1b2c3d4-3333-4000-8000-000000000003",
+      "name": "Webhook_Gui_Mail_CSV",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [160, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+        "options": {
+          "fileName": "Bao_Cao_Van_Hanh_CNC.csv",
+          "mimeType": "text/csv; charset=utf-8"
+        }
+      },
+      "id": "read-csv-for-mail",
+      "name": "Doc_File_CSV_Dinh_Kem",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "quangsicmedia@gmail.com",
+        "toEmail": "={{ $('Webhook_Gui_Mail_CSV').first().json.body.toEmail || 'quangsicmedia@gmail.com' }}",
+        "subject": "={{ $('Webhook_Gui_Mail_CSV').first().json.body.subject || 'Báo cáo vận hành tự động (Multi-Agent)' }}",
+        "emailFormat": "text",
+        "text": "={{ $('Webhook_Gui_Mail_CSV').first().json.body.note || 'Gửi kèm file CSV báo cáo vận hành tự động từ hệ thống n8n Multi-Agent.' }}",
+        "options": {
+          "attachments": "data"
+        }
+      },
+      "id": "send-email-smtp",
+      "name": "Gui_Mail_Dinh_Kem_CSV",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"ok\": true,\n  \"message\": \"Đã gửi email đính kèm file Bao_Cao_Van_Hanh_CNC.csv tới {{ $('Webhook_Gui_Mail_CSV').first().json.body.toEmail }} thành công!\"\n}",
+        "options": {}
+      },
+      "id": "resp-mail-ok",
+      "name": "Tra_Ket_Qua_Gui_Mail",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Webhook_Gui_Mail_CSV": {
+      "main": [
+        [
+          {
+            "node": "Doc_File_CSV_Dinh_Kem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc_File_CSV_Dinh_Kem": {
+      "main": [
+        [
+          {
+            "node": "Gui_Mail_Dinh_Kem_CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gui_Mail_Dinh_Kem_CSV": {
+      "main": [
+        [
+          {
+            "node": "Tra_Ket_Qua_Gui_Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ErrMonCncMulti01"
+  }
+}
