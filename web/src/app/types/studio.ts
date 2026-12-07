@@ -3,7 +3,16 @@
 export type StudioMode = 'ops' | 'growth';
 export type ExecutionMode = 'fast' | 'strict';
 export type UserRole = 'bgd' | 'product_growth' | 'ke_toan' | 'marketing' | 'sale' | 'kho';
-export type NavTab = 'command' | 'data' | 'growth' | 'analytics' | 'architecture';
+export type NavTab =
+  | 'command'
+  | 'erp_inventory'
+  | 'erp_operations'
+  | 'erp_finance'
+  | 'data'
+  | 'growth'
+  | 'connectors'
+  | 'analytics'
+  | 'architecture';
 
 export interface ReconciledOrder {
   order_id: string;
@@ -177,6 +186,7 @@ export interface AgentRunResult {
 
 export interface HealthResponse {
   ok: boolean;
+  version?: string;
   service: string;
   timestamp: string;
   n8n: {
@@ -185,11 +195,25 @@ export interface HealthResponse {
     latencyMs: number;
     error?: string;
   };
+  storage?: {
+    engine: string;
+    journalMode: string;
+    fts5Enabled: boolean;
+    dbFile: string;
+    dbSizeBytes: number;
+    postgres: { configured: boolean; connected: boolean; pgvectorReady: boolean };
+    counts: Record<string, number>;
+  };
+  queue?: QueueStatusResponse;
+  rag?: RagStatusResponse;
+  authProviders?: AuthProvidersInfo;
+  connectorsCount?: number;
   reportsReady: {
     csv: boolean;
     html: boolean;
   };
   smtpConfigured: boolean;
+  gmailOAuthConfigured?: boolean;
 }
 
 export interface JobStatusItem {
@@ -240,7 +264,7 @@ export interface AnalyticsResponse {
 
 export interface EmailDispatchResponse {
   ok: boolean;
-  deliveryMode: 'REAL_SMTP' | 'EML_PACKAGE_READY';
+  deliveryMode: 'GMAIL_OAUTH2' | 'REAL_SMTP' | 'EML_PACKAGE_READY';
   messageId: string;
   toEmail: string;
   attachmentName: string;
@@ -248,6 +272,493 @@ export interface EmailDispatchResponse {
   emlFileName?: string;
   emlDownloadUrl?: string;
   message: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  isAdmin: boolean;
+  provider: string;
+  active?: boolean;
+  tokenType?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AuthProvidersInfo {
+  google: { enabled: boolean; oauthCodeReady: boolean; clientId: string | null };
+  lark: { enabled: boolean; appId: string | null };
+  localPassword: boolean;
+  legacyPinEnabled: boolean;
+  demoRoleSwitcherEnabled: boolean;
+}
+
+export interface QueueStatusResponse {
+  ok?: boolean;
+  backend: string;
+  redisConfigured: boolean;
+  redisConnected: boolean;
+  workerId: string;
+  concurrency: number;
+  activeWorkers: number;
+  counts: {
+    pending: number;
+    running: number;
+    completed: number;
+    failed: number;
+  };
+}
+
+export interface RagStatusResponse {
+  ok?: boolean;
+  activeBackend: string;
+  embeddingDim: number;
+  embeddingModel: string;
+  totalDocs: number;
+  indexedDocs: number;
+  fts5Enabled: boolean;
+  qdrant: { configured: boolean; online: boolean; url: string; collection: string };
+  pgvectorReady: boolean;
+}
+
+export interface RagSearchHit {
+  doc_id: string;
+  category: string;
+  title: string;
+  allowed_depts: string[];
+  content: string;
+  denseScore: number;
+  bm25Score: number;
+  rrfScore: number;
+  relevanceScore: number;
+  matchedTerms: string[];
+}
+
+export interface RagSearchResponse {
+  ok: boolean;
+  status: 'OK' | 'ACCESS_DENIED' | 'NOT_FOUND';
+  enforced_role: string;
+  rbac_enforced_by: string;
+  rbacVerifiedByToken: boolean;
+  vectorBackend: string;
+  embeddingProvider: string;
+  embeddingModel: string;
+  preFilteredDocsCount: number;
+  totalIndexedDocs: number;
+  latencyMs: number;
+  blocked_documents?: string;
+  message?: string;
+  results: RagSearchHit[];
+}
+
+export interface ConnectorItem {
+  connectorId: string;
+  type: 'app_reviews' | 'commerce_erp' | 'chatops' | 'email_oauth';
+  name: string;
+  description: string;
+  fields: string[];
+  secretFields: string[];
+  enabled: boolean;
+  liveConfigured: boolean;
+  config: Record<string, string>;
+  lastSyncAt: string | null;
+  lastStatus: string;
+  lastMessage: string;
+}
+
+export interface ConnectorSyncLog {
+  id: string;
+  connectorId: string;
+  direction: 'INBOUND' | 'OUTBOUND';
+  mode: string;
+  status: string;
+  itemsProcessed: number;
+  message: string;
+  createdAt: string;
+}
+
+export interface ChatOpsDeliveryItem {
+  ok: boolean;
+  channel: string;
+  mode: string;
+  message: string;
+  payloadPreview?: Record<string, unknown>;
+}
+
+// === ERP Phase 1: Kho vận (WMS), Master SKU & BOM ===
+export type ErpVoucherType = 'INBOUND_PO' | 'OUTBOUND_ORDER' | 'RETURN_INBOUND' | 'TRANSFER' | 'ADJUSTMENT';
+
+export interface ErpWarehouse {
+  id: string;
+  code: string;
+  name: string;
+  warehouseType: string;
+  address: string;
+  isDefault: boolean;
+  active: boolean;
+}
+
+export interface ErpBomComponent {
+  id: string;
+  componentSku: string;
+  componentName: string;
+  unit: string;
+  qtyPerCombo: number;
+  componentAvailable: number;
+  componentCostVnd: number | null;
+}
+
+export interface ErpProductItem {
+  sku: string;
+  barcode: string;
+  name: string;
+  category: string;
+  productType: 'SINGLE' | 'COMBO';
+  unit: string;
+  sellPriceVnd: number;
+  costPriceVnd: number | null;
+  grossMarginPct: number | null;
+  stockValueVnd: number | null;
+  costMaskedByRbac: boolean;
+  minStockLevel: number;
+  reorderQty: number;
+  totalOnHand: number;
+  sellableAvailable: number;
+  maxBuildableCombos: number | null;
+  isLowStock: boolean;
+  active: boolean;
+  warehouseStock: Array<{
+    warehouseId: string;
+    onHand: number;
+    reserved: number;
+    available: number;
+    avgUnitCostVnd: number | null;
+  }>;
+  bomItems: ErpBomComponent[];
+}
+
+export interface ErpVoucherItem {
+  id: string;
+  voucherNo: string;
+  voucherType: ErpVoucherType;
+  status: string;
+  warehouseId: string;
+  targetWarehouseId: string | null;
+  supplierName: string;
+  refType: string;
+  refId: string;
+  note: string;
+  totalQty: number;
+  totalCostVnd: number | null;
+  costMaskedByRbac: boolean;
+  bomExplodedCount: number;
+  createdBy: string;
+  createdRole: string;
+  postedAt: string;
+  lines: Array<{
+    id: string;
+    inputSku: string;
+    resolvedSku: string;
+    isFromBom: boolean;
+    parentComboSku: string | null;
+    qty: number;
+    unitCostVnd: number | null;
+    totalCostVnd: number | null;
+  }>;
+}
+
+export interface ErpLedgerEntry {
+  id: string;
+  voucherId: string;
+  voucherNo: string;
+  warehouseId: string;
+  sku: string;
+  movementType: string;
+  qtyDelta: number;
+  balanceAfter: number;
+  unitCostVnd: number | null;
+  totalValueVnd: number | null;
+  costMaskedByRbac: boolean;
+  refOrderId: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ErpBomExplodePreview {
+  ok: boolean;
+  bomExplodedCount: number;
+  resolvedLines: Array<{
+    inputSku: string;
+    resolvedSku: string;
+    resolvedName: string;
+    isFromBom: boolean;
+    parentComboSku: string | null;
+    qty: number;
+  }>;
+}
+
+export interface ErpInventoryOverview {
+  ok: boolean;
+  role: string;
+  canViewCost: boolean;
+  kpis: {
+    totalWarehouses: number;
+    totalMasterSkus: number;
+    totalComboSkus: number;
+    totalUnitsOnHand: number;
+    lowStockCount: number;
+    pendingReturnOrdersCount: number;
+    pendingOutboundOrdersCount: number;
+    totalInventoryValueVnd: number | null;
+  };
+  warehouses: ErpWarehouse[];
+  products: ErpProductItem[];
+  lowStockAlerts: Array<{
+    sku: string;
+    name: string;
+    sellableAvailable: number;
+    minStockLevel: number;
+    suggestedReorderQty: number;
+    estimatedPurchaseVnd: number | null;
+  }>;
+  orderSync: {
+    pendingReturnOrders: Array<{ orderId: string; san: string; sku: string; qty: number; sla: string }>;
+    pendingOutboundOrders: Array<{ orderId: string; san: string; sku: string; qty: number }>;
+    syncedOrders: Array<{ orderId: string; type: string; voucherNo: string }>;
+  };
+  recentVouchers: ErpVoucherItem[];
+}
+
+// === ERP Phase 2: OMS, CRM, Mua hàng NCC (PO) & Phê duyệt Đa cấp ===
+export interface ErpCustomer {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  email: string;
+  channel: string;
+  tier: string;
+  address: string;
+  totalOrders: number;
+  totalSpentVnd: number;
+}
+
+export interface ErpSalesOrder {
+  id: string;
+  orderNo: string;
+  customerId: string | null;
+  customerName: string;
+  channel: string;
+  warehouseId: string;
+  status: 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CANCELLED' | 'RETURNED';
+  paymentStatus: string;
+  subtotalVnd: number;
+  platformFeeVnd: number;
+  netReceivableVnd: number;
+  totalCogsVnd: number | null;
+  grossProfitVnd: number | null;
+  costMaskedByRbac: boolean;
+  stockReserved: boolean;
+  voucherNo: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  lines: Array<{
+    id: string;
+    sku: string;
+    productName: string;
+    qty: number;
+    unitPriceVnd: number;
+    lineTotalVnd: number;
+  }>;
+}
+
+export interface ErpSupplier {
+  id: string;
+  code: string;
+  name: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  leadTimeDays: number;
+  paymentTerms: string;
+  rating: number;
+}
+
+export interface ErpPurchaseOrder {
+  id: string;
+  poNo: string;
+  supplierId: string | null;
+  supplierName: string;
+  warehouseId: string;
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'RECEIVED' | 'REJECTED' | 'CANCELLED';
+  totalQty: number;
+  totalAmountVnd: number | null;
+  costMaskedByRbac: boolean;
+  expectedDate: string;
+  receivedVoucherNo: string;
+  approvalId: string;
+  note: string;
+  createdBy: string;
+  approvedBy: string | null;
+  createdAt: string;
+  lines: Array<{
+    id: string;
+    sku: string;
+    productName: string;
+    qty: number;
+    unitCostVnd: number | null;
+    lineTotalVnd: number | null;
+  }>;
+}
+
+export interface ErpApprovalRequest {
+  id: string;
+  requestNo: string;
+  requestType: 'PURCHASE_ORDER' | 'EXPENSE_PROPOSAL' | 'STOCK_ADJUSTMENT';
+  refId: string;
+  refNo: string;
+  title: string;
+  description: string;
+  amountVnd: number | null;
+  amountMaskedByRbac: boolean;
+  requiredRole: 'bgd' | 'ke_toan';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requestedBy: string;
+  requestedRole: string;
+  decidedBy: string | null;
+  decidedRole: string | null;
+  decisionNote: string;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface ErpOperationsOverview {
+  ok: boolean;
+  role: string;
+  canViewCost: boolean;
+  kpis: {
+    totalCustomers: number;
+    totalSalesOrders: number;
+    activeReservedOrders: number;
+    fulfilledRevenueVnd: number;
+    totalSuppliers: number;
+    pendingPos: number;
+    approvedPosWaitingReceive: number;
+    pendingApprovals: number;
+  };
+  warehouses: ErpWarehouse[];
+  products: ErpProductItem[];
+  customers: ErpCustomer[];
+  salesOrders: ErpSalesOrder[];
+  suppliers: ErpSupplier[];
+  purchaseOrders: ErpPurchaseOrder[];
+  approvals: ErpApprovalRequest[];
+}
+
+// === ERP Phase 3: Tài chính – Kế toán, Sổ Quỹ, Công nợ AR/AP & P&L / MISA AMIS ===
+export interface ErpFinanceAccount {
+  id: string;
+  code: string;
+  name: string;
+  accountType: string;
+  glCode: string;
+  openingBalanceVnd: number;
+  currentBalanceVnd: number;
+}
+
+export interface ErpCashflowEntry {
+  id: string;
+  entryNo: string;
+  entryType: 'RECEIPT' | 'PAYMENT';
+  accountId: string;
+  accountName: string;
+  category: string;
+  glDebit: string;
+  glCredit: string;
+  amountVnd: number;
+  counterpartyName: string;
+  refType: string;
+  refId: string;
+  note: string;
+  createdBy: string;
+  entryDate: string;
+  createdAt: string;
+}
+
+export interface ErpArApLedger {
+  id: string;
+  ledgerNo: string;
+  ledgerType: 'AR' | 'AP';
+  counterpartyId: string;
+  counterpartyName: string;
+  refType: string;
+  refId: string;
+  refNo: string;
+  totalAmountVnd: number;
+  paidAmountVnd: number;
+  remainingVnd: number;
+  dueDate: string;
+  status: 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELLED';
+  isOverdue: boolean;
+  note: string;
+  createdAt: string;
+}
+
+export interface ErpPnlReport {
+  summary: {
+    grossRevenueVnd: number;
+    platformFeesVnd: number;
+    netRevenueVnd: number;
+    totalCogsVnd: number;
+    grossProfitVnd: number;
+    grossMarginPct: number;
+    opexVnd: number;
+    netProfitVnd: number;
+    netMarginPct: number;
+  };
+  byChannel: Array<{
+    channel: string;
+    ordersCount: number;
+    revenueVnd: number;
+    platformFeeVnd: number;
+    netRevenueVnd: number;
+    cogsVnd: number;
+    grossProfitVnd: number;
+    grossMarginPct: number;
+  }>;
+  bySku: Array<{
+    sku: string;
+    name: string;
+    qtySold: number;
+    revenueVnd: number;
+    cogsVnd: number;
+    grossProfitVnd: number;
+    grossMarginPct: number;
+  }>;
+}
+
+export interface ErpFinanceOverview {
+  ok: boolean;
+  role: string;
+  kpis: {
+    totalCashBalanceVnd: number;
+    openArVnd: number;
+    openApVnd: number;
+    overdueCount: number;
+    netRevenueVnd: number;
+    grossProfitVnd: number;
+    grossMarginPct: number;
+    netProfitVnd: number;
+    netMarginPct: number;
+  };
+  accounts: ErpFinanceAccount[];
+  cashflow: ErpCashflowEntry[];
+  arAp: ErpArApLedger[];
+  pnl: ErpPnlReport;
 }
 
 export interface AdminScenarioItem {

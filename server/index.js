@@ -1,30 +1,36 @@
 /**
- * Backend API Gateway cho OmniOps AI Studio (Port 3001):
- * - Kết nối trực tiếp Frontend React Command Center với n8n Multi-Agent Engine (Port 5678)
- * - Quản lý Upload CSV thực tế, chuyển Preset, Job Logging chuẩn (`server/jobs/<job_id>/`),
- *   xuất file CSV UTF-8 BOM, gửi Email kèm CSV và Telemetry đo lường hành vi người dùng.
+ * Backend API Gateway v3.0 cho OmniOps AI Studio (Port 3001):
+ * - Tầng 1: Lưu trữ Production-Scale (SQLite WAL + Adapter PostgreSQL/pgvector + Redis/SQLite Persistent Queue)
+ * - Tầng 2: Hybrid Vector RAG (Dense 384-dim + Okapi BM25 + RRF + Pre-Filter RBAC cho Qdrant/pgvector/SQLite)
+ * - Tầng 3: Xác thực SSO thật (Google OAuth2 RS256 JWKS / Lark SSO JWT) & Phân quyền Admin đa tài khoản
+ * - Tầng 4: 9 Live Connectors (App Store Connect, Google Play, Shopee, TikTok Shop, MISA/PMS/POS, Lark/Slack/Telegram, Gmail OAuth2)
+ * - Giữ nguyên chuẩn Backend Job Logging 6 file (`server/jobs/<job_id>/`) và tương thích ngược 100% API v2.1.
  */
 
 import 'dotenv/config';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 
+import { getStorageStatus, initStorageEngines } from './storage/db.js';
+import { enqueueAndWait, enqueueJob, getQueueStats, initQueueEngine, registerQueueProcessor } from './storage/job-queue.js';
+import { syncKnowledgeIndex } from './rag/hybrid-rag.js';
+import { getVectorStoreStatus } from './rag/vector-store.js';
+import {
+  attachAuthContext,
+  getAuthProvidersInfo,
+  requireAdminAuth,
+  signLegacyAdminToken,
+  verifyAdminPin,
+} from './auth/sso-service.js';
+import { VALID_ROLES } from './auth/user-store.js';
+import { isGmailOAuthConfigured } from './connectors/gmail-oauth-connector.js';
+import { getRawConnectorConfig, listConnectors } from './connectors/connector-manager.js';
+
 import { createJobLogger, listJobs, readJobDetails } from './job-logger.js';
-import {
-  getActiveDataset,
-  REPORTS_DIR,
-  switchPreset,
-  uploadCsvDataset,
-} from './data-store.js';
-import {
-  analyzeAppReviews,
-  buildCsvReport,
-  evaluateTasks,
-  reconcileOrders,
-} from './deterministic-engine.js';
+import { getActiveDataset, REPORTS_DIR, switchPreset, uploadCsvDataset } from './data-store.js';
+import { analyzeAppReviews, buildCsvReport, evaluateTasks, reconcileOrders } from './deterministic-engine.js';
 import { checkN8nHealth, executeMultiAgentViaN8n } from './n8n-client.js';
 import { dispatchCsvReportEmail } from './email-service.js';
 import { getAnalyticsSummary, trackAgentRun, trackEvent } from './analytics-store.js';
@@ -37,58 +43,14 @@ import {
   saveSystemSettings,
 } from './admin-store.js';
 
+import { createAuthRouter } from './routes/auth-routes.js';
+import { createRagAndQueueRouter } from './routes/rag-queue-routes.js';
+import { createConnectorRouter } from './routes/connector-routes.js';
+import { createErpInventoryRouter } from './routes/erp-inventory-routes.js';
+import { createErpPhase2Router } from './routes/erp-phase2-routes.js';
+import { createErpFinanceRouter } from './routes/erp-finance-routes.js';
+
 const PORT = Number(process.env.API_PORT || 3001);
-const SESSION_HMAC_SECRET = process.env.SESSION_HMAC_SECRET || crypto.randomBytes(24).toString('hex');
-const ADMIN_PIN = process.env.ADMIN_PIN || 'apero2026';
-const VALID_ROLES = new Set(['bgd', 'product_growth', 'ke_toan', 'marketing', 'sale', 'kho']);
-
-/** Ký mã phiên Admin bằng HMAC-SHA256 để bảo vệ các endpoint ghi dữ liệu /api/admin/* */
-function signAdminToken() {
-  const iat = Date.now();
-  const payload = `admin.${iat}`;
-  const sig = crypto.createHmac('sha256', SESSION_HMAC_SECRET).update(payload).digest('hex').slice(0, 28);
-  return `${payload}.${sig}`;
-}
-
-function verifyAdminToken(token) {
-  if (!token || typeof token !== 'string') return false;
-  const parts = token.split('.');
-  if (parts.length !== 3 || parts[0] !== 'admin') return false;
-  const [, iat, sig] = parts;
-  const expected = crypto.createHmac('sha256', SESSION_HMAC_SECRET).update(`admin.${iat}`).digest('hex').slice(0, 28);
-  if (sig.length !== expected.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-}
-
-function requireAdminAuth(req, res, next) {
-  const token = req.headers['x-omniops-admin'];
-  if (!verifyAdminToken(token)) {
-    return res.status(401).json({ ok: false, message: 'Cần mở khóa Admin PIN để lưu thay đổi hệ thống.' });
-  }
-  return next();
-}
-
-/** Ký mã phiên vai trò RBAC bằng HMAC-SHA256 để chống giả mạo userRole qua HTTP request */
-function signRoleToken(role) {
-  const safeRole = VALID_ROLES.has(role) ? role : 'sale';
-  const iat = Date.now();
-  const payload = `${safeRole}.${iat}`;
-  const sig = crypto.createHmac('sha256', SESSION_HMAC_SECRET).update(payload).digest('hex').slice(0, 24);
-  return `${payload}.${sig}`;
-}
-
-/** Xác thực chữ ký HMAC-SHA256 của header x-omniops-session */
-function verifyRoleToken(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [role, iat, sig] = parts;
-  if (!VALID_ROLES.has(role)) return null;
-  const expected = crypto.createHmac('sha256', SESSION_HMAC_SECRET).update(`${role}.${iat}`).digest('hex').slice(0, 24);
-  if (sig.length !== expected.length) return null;
-  const isValid = crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
-  return isValid ? role : null;
-}
 
 const app = express();
 
@@ -110,6 +72,7 @@ app.use(
 );
 app.options('*', cors());
 app.use(express.json({ limit: '6mb' }));
+app.use(attachAuthContext);
 
 // Ghi log nhẹ cho mọi API request để dễ kiểm tra luồng debug
 app.use((req, _res, next) => {
@@ -117,32 +80,114 @@ app.use((req, _res, next) => {
   next();
 });
 
-/** 1. Kiểm tra sức khỏe toàn hệ thống (API Gateway + n8n + trạng thái file báo cáo) */
+/** Hàm lõi xử lý 1 phiên Multi-Agent bên trong Queue Worker (ghi đầy đủ 6 file Audit Log `server/jobs/<job_id>/`) */
+async function processAgentQueueJob(jobPayload) {
+  const { jobId, mode, executionMode, enforcedRole, roleSource, userEmail, verifiedByToken, cleanPrompt } = jobPayload;
+  const logger = createJobLogger(jobId, { mode, executionMode, userRole: enforcedRole, prompt: cleanPrompt });
+  const startMs = Date.now();
+
+  try {
+    logger.updateStatus('RUNNING');
+    const dataset = getActiveDataset();
+    logger.appendLog('INFO', 'agent-run', 'Đã nạp dữ liệu sống từ SQLite WAL và xác thực phiên RBAC', {
+      preset: dataset.presetName,
+      executionMode,
+      roleSource,
+      enforcedRole,
+      userEmail,
+      orders: dataset.orders.length,
+      reviews: dataset.reviews.length,
+    });
+
+    const adminConfig = getAdminConfig();
+    const result = await executeMultiAgentViaN8n({
+      jobId,
+      mode,
+      executionMode,
+      userRole: enforcedRole,
+      prompt: cleanPrompt,
+      dataset,
+      logger,
+      customSystemDirectives: adminConfig.settings.customSystemDirectives,
+      timeoutSec: adminConfig.settings.n8nTimeoutSec,
+    });
+
+    if (result.csv_content) {
+      logger.writeCsvArtifact(result.csv_content);
+    }
+
+    const durationMs = Date.now() - startMs;
+    const responsePayload = {
+      ...result,
+      jobId,
+      executionMode,
+      rbacVerifiedByHmac: Boolean(verifiedByToken),
+      userEmail: userEmail || null,
+      durationMs,
+      csvDownloadApiUrl: `/api/jobs/${jobId}/csv`,
+    };
+
+    logger.writeResult(responsePayload);
+    logger.updateStatus('SUCCESS', {
+      engine: result.engine,
+      executionMode,
+      rbacBlocked: Boolean(result.rbac_blocked),
+      agentSteps: Array.isArray(result.agent_trace) ? result.agent_trace.length : 0,
+    });
+
+    const agentsInvoked = (result.agent_trace || []).map((s) => s.agent);
+    trackAgentRun({
+      jobId,
+      mode,
+      executionMode,
+      userRole: enforcedRole,
+      userEmail,
+      engine: result.engine,
+      durationMs,
+      rbacBlocked: Boolean(result.rbac_blocked),
+      agentsInvoked,
+      estimatedTokens: Math.max(900, Math.round((cleanPrompt.length + String(result.ai_output || '').length) * 1.4)),
+    });
+
+    return responsePayload;
+  } catch (err) {
+    logger.appendLog('ERROR', 'agent-run', 'Lỗi nghiêm trọng trong phiên chạy Multi-Agent', { error: err.message });
+    logger.updateStatus('FAILED', { error: err.message });
+    throw err;
+  }
+}
+
+/** 1. Kiểm tra sức khỏe toàn hệ thống (Storage WAL/PG + Queue + Hybrid RAG + SSO + Connectors + n8n) */
 app.get('/api/health', async (_req, res) => {
   const n8n = await checkN8nHealth();
   const latestCsvPath = path.join(REPORTS_DIR, 'Bao_Cao_Van_Hanh_Moi_Nhat.csv');
   const latestHtmlPath = path.join(REPORTS_DIR, 'Bao_Cao_Van_Hanh_Moi_Nhat.html');
+  const gmailCfg = getRawConnectorConfig('gmail_oauth2');
+
   res.json({
     ok: true,
-    service: 'omniops-ai-studio-gateway',
+    version: '4.2.0',
+    service: 'omniops-ai-studio-erp-gateway',
     timestamp: new Date().toISOString(),
     n8n,
+    storage: getStorageStatus(),
+    queue: getQueueStats(),
+    rag: getVectorStoreStatus(),
+    authProviders: getAuthProvidersInfo(),
+    connectorsCount: listConnectors().length,
     reportsReady: {
       csv: fs.existsSync(latestCsvPath),
       html: fs.existsSync(latestHtmlPath),
     },
     smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+    gmailOAuthConfigured: isGmailOAuthConfigured(gmailCfg),
   });
 });
 
 /** 2. Endpoint nội bộ để các n8n ToolCode fallback đọc dataset sống khi chạy trực tiếp từ n8n Chat */
 app.get('/api/internal/context', (_req, res) => {
   const dataset = getActiveDataset();
-  res.json({
-    ok: true,
-    activeRole: 'bgd',
-    ...dataset,
-  });
+  res.json({ ok: true, activeRole: 'bgd', ...dataset });
 });
 
 /** 3. Lấy toàn bộ dataset hiện tại kèm số liệu định lượng (đơn hàng, đầu việc, reviews, kho tri thức) */
@@ -173,7 +218,7 @@ app.get('/api/dataset/summary', (_req, res) => {
   }
 });
 
-/** 4. Upload file CSV thực tế (orders hoặc reviews) */
+/** 4. Upload file CSV thực tế (orders hoặc reviews) vào SQLite WAL */
 app.post('/api/dataset/upload', (req, res) => {
   try {
     const { type, csvText, fileName } = req.body || {};
@@ -218,98 +263,46 @@ app.post('/api/dataset/preset', (req, res) => {
   }
 });
 
-/** 1b. Cấp phát token phiên RBAC ký mã HMAC-SHA256 từ Server */
-app.post('/api/auth/session', (req, res) => {
-  const requestedRole = String(req.body?.userRole || 'sale').toLowerCase();
-  const role = VALID_ROLES.has(requestedRole) ? requestedRole : 'sale';
-  const sessionToken = signRoleToken(role);
-  trackEvent('role_switch', { userRole: role, signed: true });
-  res.json({ ok: true, userRole: role, sessionToken });
-});
-
-/** 6. Chạy đội hình Multi-Agent (kết nối LIVE n8n + ghi Job Logging từng bước) */
+/** 6. Chạy đội hình Multi-Agent qua Queue Engine (hỗ trợ cả sync mặc định và async=true trả 202 Accepted) */
 app.post('/api/agent/run', async (req, res) => {
-  const { prompt, mode = 'ops', executionMode = 'fast', userRole = 'bgd' } = req.body || {};
+  const { prompt, mode = 'ops', executionMode = 'fast', userRole = 'bgd', async: runAsync = false } = req.body || {};
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) {
     return res.status(400).json({ ok: false, message: 'Vui lòng nhập yêu cầu cho đội ngũ Multi-Agent.' });
   }
 
-  // Ưu tiên vai trò đã xác thực bằng chữ ký HMAC-SHA256 trong header x-omniops-session
-  const headerToken = req.headers['x-omniops-session'];
-  const verifiedRole = verifyRoleToken(headerToken);
+  // Ưu tiên tuyệt đối vai trò đã xác thực bằng chữ ký JWT trong req.auth (chống giả mạo userRole trong body)
+  const verifiedRole = req.auth?.role || null;
   const enforcedRole = verifiedRole || (VALID_ROLES.has(String(userRole)) ? String(userRole) : 'sale');
   const safeExecMode = executionMode === 'strict' ? 'strict' : 'fast';
-
   const jobId = `job_${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}_${Math.random().toString(36).slice(2, 6)}`;
-  const logger = createJobLogger(jobId, { mode, executionMode: safeExecMode, userRole: enforcedRole, prompt: cleanPrompt });
-  const startMs = Date.now();
+
+  const queuePayload = {
+    jobId,
+    mode,
+    executionMode: safeExecMode,
+    enforcedRole,
+    roleSource: req.auth?.verifiedBy || 'BODY_FALLBACK',
+    userEmail: req.auth?.email || null,
+    verifiedByToken: Boolean(verifiedRole),
+    cleanPrompt,
+  };
 
   try {
-    logger.updateStatus('RUNNING');
-    const dataset = getActiveDataset();
-    logger.appendLog('INFO', 'agent-run', 'Đã nạp dữ liệu sống và xác thực phiên RBAC', {
-      preset: dataset.presetName,
-      executionMode: safeExecMode,
-      roleSource: verifiedRole ? 'HMAC_SIGNED_SESSION' : 'BODY_FALLBACK',
-      enforcedRole,
-      orders: dataset.orders.length,
-      reviews: dataset.reviews.length,
-    });
-
-    const adminConfig = getAdminConfig();
-    const result = await executeMultiAgentViaN8n({
-      jobId,
-      mode,
-      executionMode: safeExecMode,
-      userRole: enforcedRole,
-      prompt: cleanPrompt,
-      dataset,
-      logger,
-      customSystemDirectives: adminConfig.settings.customSystemDirectives,
-      timeoutSec: adminConfig.settings.n8nTimeoutSec,
-    });
-
-    // Lưu file CSV riêng của job để tra cứu lịch sử độc lập
-    if (result.csv_content) {
-      logger.writeCsvArtifact(result.csv_content);
+    if (runAsync) {
+      await enqueueJob({ jobId, payload: queuePayload, priority: req.auth?.isAdmin ? 8 : 5 });
+      return res.status(202).json({
+        ok: true,
+        queued: true,
+        jobId,
+        status: 'PENDING',
+        statusUrl: `/api/queue/jobs/${jobId}`,
+      });
     }
 
-    const durationMs = Date.now() - startMs;
-    const responsePayload = {
-      ...result,
-      jobId,
-      executionMode: safeExecMode,
-      rbacVerifiedByHmac: Boolean(verifiedRole),
-      durationMs,
-      csvDownloadApiUrl: `/api/jobs/${jobId}/csv`,
-    };
-
-    logger.writeResult(responsePayload);
-    logger.updateStatus('SUCCESS', {
-      engine: result.engine,
-      executionMode: safeExecMode,
-      rbacBlocked: Boolean(result.rbac_blocked),
-      agentSteps: Array.isArray(result.agent_trace) ? result.agent_trace.length : 0,
-    });
-
-    const agentsInvoked = (result.agent_trace || []).map((s) => s.agent);
-    trackAgentRun({
-      jobId,
-      mode,
-      executionMode: safeExecMode,
-      userRole: enforcedRole,
-      engine: result.engine,
-      durationMs,
-      rbacBlocked: Boolean(result.rbac_blocked),
-      agentsInvoked,
-      estimatedTokens: Math.max(900, Math.round((cleanPrompt.length + String(result.ai_output || '').length) * 1.4)),
-    });
-
+    const responsePayload = await enqueueAndWait({ jobId, payload: queuePayload, priority: req.auth?.isAdmin ? 8 : 5 });
     return res.json(responsePayload);
   } catch (err) {
-    logger.appendLog('ERROR', 'agent-run', 'Lỗi nghiêm trọng trong phiên chạy Multi-Agent', { error: err.message });
-    logger.updateStatus('FAILED', { error: err.message });
     return res.status(500).json({
       ok: false,
       jobId,
@@ -362,7 +355,7 @@ app.get('/api/reports/latest.csv', (req, res) => {
   return res.send(Buffer.from(csvContent, 'utf8'));
 });
 
-/** 9. Gửi Email đính kèm file CSV + tải file .eml đóng gói sẵn */
+/** 9. Gửi Email đính kèm file CSV (Gmail OAuth2 -> Real SMTP -> RFC-2822 .eml) */
 app.post('/api/email/send', async (req, res) => {
   try {
     const { toEmail, subject, note, jobId, mode = 'ops', smtpOverride } = req.body || {};
@@ -387,14 +380,7 @@ app.post('/api/email/send', async (req, res) => {
       csvFileName = mode === 'growth' ? 'Bao_Cao_User_Insight.csv' : 'Bao_Cao_Van_Hanh_OmniOps.csv';
     }
 
-    const dispatch = await dispatchCsvReportEmail({
-      toEmail,
-      subject,
-      note,
-      csvText,
-      csvFileName,
-      smtpOverride,
-    });
+    const dispatch = await dispatchCsvReportEmail({ toEmail, subject, note, csvText, csvFileName, smtpOverride });
     trackEvent('email_sent', { toEmail, deliveryMode: dispatch.deliveryMode, mode });
     res.json(dispatch);
   } catch (err) {
@@ -424,19 +410,18 @@ app.post('/api/analytics/event', (req, res) => {
   res.json({ ok: true });
 });
 
-/** 11. API Quản trị /admin: Đọc cấu hình công khai (kịch bản & tiêu đề) và cập nhật có khóa HMAC PIN */
+/** 11. API Quản trị /admin: hỗ trợ cả SSO Admin JWT và Legacy PIN Unlock */
 app.get('/api/config/public', (_req, res) => {
-  const cfg = getAdminConfig();
-  res.json({ ok: true, ...cfg });
+  res.json({ ok: true, ...getAdminConfig() });
 });
 
 app.post('/api/admin/unlock', (req, res) => {
   const pin = String(req.body?.pin || '').trim();
-  if (pin !== ADMIN_PIN) {
-    return res.status(401).json({ ok: false, message: 'Mã PIN quản trị chưa đúng.' });
+  if (!verifyAdminPin(pin)) {
+    return res.status(401).json({ ok: false, message: 'Mã PIN quản trị chưa đúng hoặc đã bị tắt.' });
   }
-  const adminToken = signAdminToken();
-  trackEvent('admin_unlock', { ok: true });
+  const adminToken = signLegacyAdminToken();
+  trackEvent('admin_unlock', { ok: true, method: 'pin_legacy' });
   return res.json({ ok: true, adminToken, message: 'Đã mở khóa quyền quản trị /admin thành công!' });
 });
 
@@ -460,11 +445,17 @@ app.put('/api/admin/settings', requireAdminAuth, (req, res) => {
   }
 });
 
-app.put('/api/admin/knowledge-base', requireAdminAuth, (req, res) => {
+app.put('/api/admin/knowledge-base', requireAdminAuth, async (req, res) => {
   try {
     const docs = saveKnowledgeBase(req.body?.knowledgeBase);
-    trackEvent('admin_update_kb', { count: docs.length });
-    res.json({ ok: true, knowledgeBase: docs, message: `Đã cập nhật ${docs.length} tài liệu Kho Tri thức & RBAC!` });
+    const ragSync = await syncKnowledgeIndex({ forceReindex: true });
+    trackEvent('admin_update_kb', { count: docs.length, vectorBackend: ragSync.status.activeBackend });
+    res.json({
+      ok: true,
+      knowledgeBase: docs,
+      ragStatus: ragSync.status,
+      message: `Đã cập nhật ${docs.length} tài liệu & tái lập Vector Index (${ragSync.status.activeBackend})!`,
+    });
   } catch (err) {
     res.status(400).json({ ok: false, message: err.message });
   }
@@ -486,6 +477,24 @@ app.post('/api/admin/reset', requireAdminAuth, (_req, res) => {
   res.json({ ok: true, ...fresh, message: 'Đã khôi phục kịch bản và cấu hình về mặc định ban đầu.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`[DEBUG][api-gateway] OmniOps AI Studio API Gateway dang chay tai http://localhost:${PORT}`);
-});
+// Mount các nhóm route v3.0 & ERP v4.0: Auth/SSO/Multi-Admin, Hybrid RAG & Queue, Live Connectors, ERP Kho vận WMS/BOM
+app.use(createAuthRouter());
+app.use(createRagAndQueueRouter());
+app.use(createConnectorRouter());
+app.use(createErpInventoryRouter());
+app.use(createErpPhase2Router());
+app.use(createErpFinanceRouter());
+
+/** Khởi chạy các engine hạ tầng theo đúng thứ tự trước khi mở cổng HTTP */
+async function bootstrapServer() {
+  await initStorageEngines();
+  await initQueueEngine();
+  await syncKnowledgeIndex();
+  registerQueueProcessor(processAgentQueueJob);
+
+  app.listen(PORT, () => {
+    console.log(`[DEBUG][api-gateway] OmniOps AI Studio v3.0 API Gateway dang chay tai http://localhost:${PORT}`);
+  });
+}
+
+void bootstrapServer();

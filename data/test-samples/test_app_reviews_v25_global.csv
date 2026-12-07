@@ -1,0 +1,21 @@
+﻿review_id,platform,country,app_version,rating,category,comment,created_at
+RV-TEST-001,Google Play,VN,2.5.0,1,Crash / Export,"Xuất video 4K trên Samsung S24 Android 15 bị văng ứng dụng đúng mốc 95%, mất luôn bản nháp vừa dựng.",2026-12-06
+RV-TEST-002,App Store,US,2.5.0,5,AI Anime Filter,"The new AI Anime v2.5 filter looks cinematic and super natural! Posted one 10s Reels and got 140K views overnight.",2026-12-06
+RV-TEST-003,App Store,VN,2.5.0,1,Watermark / Pro Billing,"Đã thanh toán gói Pro năm qua Apple Pay nhưng xuất ảnh vẫn dính watermark, rất bực mình!",2026-12-06
+RV-TEST-004,Google Play,ID,2.5.0,2,Pricing / UX,"Paywall pops up immediately before letting me test even 1 free filter. Weekly price is confusing.",2026-12-06
+RV-TEST-005,App Store,KR,2.5.0,5,AI Studio Lighting,"Studio lighting makes my jewelry shop product photos look like a DSLR shoot. Saves 2 hours every day!",2026-12-06
+RV-TEST-006,Google Play,BR,2.5.0,1,Crash / Export,"App freezes and crashes every time I export 60fps video with AI background removal on Android 15.",2026-12-06
+RV-TEST-007,App Store,JP,2.5.0,4,Viral Templates,"Love the 1-tap TikTok beat-sync templates, very smooth on iPhone 16 Pro.",2026-12-06
+RV-TEST-008,Google Play,VN,2.5.0,2,Performance,"Render preview ảnh HD trên máy tầm trung mất gần 3 phút và làm máy rất nóng.",2026-12-06
+RV-TEST-009,App Store,US,2.5.0,2,Watermark / Pro Billing,"Restored my Pro subscription after updating to 2.5.0 but watermark still appears on exported clips.",2026-12-06
+RV-TEST-010,Google Play,VN,2.5.0,5,AI Studio Lighting,"Tách nền và đánh sáng studio cho ảnh sản phẩm Shopee cực nét, không cần thuê thợ chụp nữa.",2026-12-07
+RV-TEST-011,App Store,SG,2.5.0,5,AI Anime Filter,"Best AI portrait and anime video generator I have tried this year, transitions are buttery smooth.",2026-12-07
+RV-TEST-012,Google Play,IN,2.5.0,1,Pricing / UX,"Cannot even preview the result without starting a paid subscription trial. Too aggressive paywall!",2026-12-07
+RV-TEST-013,Google Play,TH,2.5.0,2,Crash / Export,"Exporting 4K video gets stuck at 95% and forces close on Xiaomi Android 15.",2026-12-07
+RV-TEST-014,App Store,VN,2.5.0,5,Viral Templates,"Kho mẫu Template cắt ghép review sản phẩm 1 chạm cực tiện cho dân làm Affiliate TikTok.",2026-12-07
+RV-TEST-015,Google Play,US,2.5.0,2,Performance,"Preview rendering is noticeably slower after the v2.5.0 update, please optimize speed.",2026-12-07
+RV-TEST-016,App Store,GB,2.5.0,4,AI Studio Lighting,"Great lighting presets for e-commerce photos, would love batch export for 10 images at once.",2026-12-07
+RV-TEST-017,Google Play,VN,2.5.0,1,Watermark / Pro Billing,"Mua gói Pro Google Play trừ tiền rồi nhưng tài khoản vẫn báo Free và không gỡ được logo.",2026-12-07
+RV-TEST-018,App Store,US,2.5.0,5,Viral Templates,"Turned 5 quick phone shots into a polished product promo video in under 20 seconds!",2026-12-07
+RV-TEST-019,Google Play,PH,2.5.0,2,Pricing / UX,"Please let new users try at least one free HD export before showing the subscription popup.",2026-12-07
+RV-TEST-020,App Store,VN,2.5.0,5,AI Anime Filter,"Bộ lọc AI chân dung và Anime rất tự nhiên, bạn bè hỏi suốt dùng app gì mà đẹp thế.",2026-12-07

@@ -1,4 +1,4 @@
-# PROJECT HANDOFF CONTEXT — OmniOps AI Studio (`v2.1`)
+# PROJECT HANDOFF CONTEXT — OmniOps AI Studio & ERP (`v4.2`)
 
 > **Tài liệu gom toàn bộ bối cảnh dự án để mở phiên chat phát triển độc lập tại `E:\omniops-ai-studio`.**
 > **Tác giả / Chủ sở hữu:** Phạm Phúc Quang (`Pham Phuc Quang`) · GitHub: https://github.com/quangzz · Email: `quangsicmedia@gmail.com`
@@ -163,14 +163,36 @@ E:\omniops-ai-studio/
 
 ---
 
-## 5. Lộ Trình Phát Triển Tiếp (v3.0 Roadmap Gợi Ý Cho Phiên Chat Mới)
+## 5. Lộ Trình Phát Triển (`v3.0` — Đã Hoàn Thành Mục 1–4, Còn Mục 5–6)
 
-1. **Nâng cấp Lưu trữ lên Production Scale:** Chuyển từ file JSON (`active_dataset_state.json`, `analytics_events.json`, `admin_config.json`) sang **SQLite WAL / PostgreSQL + Redis Queue** để chịu tải đa người dùng đồng thời.
-2. **Nâng cấp RAG lên Hybrid Vector Search:** Tích hợp **Qdrant hoặc `pgvector`** (Dense Embedding + BM25 + Metadata Filter theo `allowed_depts` trước bước vector search) thay cho bộ khớp từ khóa khi kho SOP mở rộng lên `500+` tài liệu.
-3. **Xác thực SSO thật & Phân quyền Admin đa tài khoản:** Thay `ADMIN_PIN` & Demo Role Switcher bằng **Google OAuth2 / Lark SSO JWT** (giữ nguyên cơ chế verify chữ ký ở tầng Express Middleware).
-4. **Kết nối Kênh Thực tế (Live Connectors):**
-   - Kéo review trực tiếp từ **App Store Connect API & Google Play Developer API**.
-   - Kết nối trực tiếp **Shopee/TikTok Seller API**, **PMS/POS/MISA** (cho bài toán doanh nghiệp/khách sạn).
-   - Bắn thông báo tự động qua **Lark Bot Webhook / Slack / Telegram** và gửi mail tự động qua **Gmail OAuth2**.
-5. **Mở rộng GenAI Creative (Apero Style):** Từ 3 thẻ kịch bản TikTok Ads trên Tab Growth, nối thêm node HTTP trong n8n gọi **Image Gen + ElevenLabs TTS + Video Gen API** để render video/ảnh quảng cáo preview ngay trong Web App.
-6. **AI Observability & Eval:** Tích hợp **Langfuse** hoặc bộ chấm điểm **LLM-as-a-Judge** đo tỷ lệ hallucination, độ trễ P95 và chi phí thực tế từng Sub-Agent.
+- [x] **1. Nâng cấp Lưu trữ lên Production Scale (DONE):** Đã chuyển toàn bộ `data-store`, `admin-store`, `analytics-store` sang **SQLite WAL (`data/omniops.sqlite`, Node `v22` `node:sqlite`)** kèm adapter **PostgreSQL + `pgvector`** (`server/storage/pg-adapter.js`) và **Hàng đợi Redis (`ioredis`) / SQLite WAL Persistent Queue** (`server/storage/job-queue.js`, hỗ trợ concurrency limiter & chế độ bất đồng bộ `202 Accepted` + `/api/queue/*`). Đã nâng cấp `docker-compose.yml` bổ sung `pgvector:pg16`, `redis:7-alpine`, `qdrant`.
+- [x] **2. Nâng cấp RAG lên Hybrid Vector Search (DONE):** Đã xây dựng `server/rag/{embedding-service,vector-store,hybrid-rag}.js` kết hợp **Dense Vector 384-dim** (Gemini Embedding API hoặc Local Semantic Multilingual 384d) + **Okapi BM25 / FTS5** + **Reciprocal Rank Fusion (RRF)** + **Pre-Filter Metadata RBAC (`allowed_depts`)** trước bước vector search; hỗ trợ 3 backend (**Qdrant REST**, **`pgvector`**, **SQLite WAL Hybrid**), đo thực tế `~15ms` trên `506` tài liệu SOP. Đã nối vào `/api/rag/*`, `/api/internal/rag/search`, `HybridRagPlayground` và workflow `MultiAgentApi001`.
+- [x] **3. Xác thực SSO thật & Phân quyền Admin đa tài khoản (DONE):** Đã xây dựng `server/auth/{jwt-utils,user-store,sso-service}.js` với **JWT HS256**, **Google OAuth2 (verify RS256 JWKS thật)**, **Lark SSO OAuth2**, **Local Email/Password (scrypt)**, bảng `users` + `revoked_tokens` (logout thu hồi JTI), CRUD đa tài khoản Admin (`/api/admin/users`, tab *Tài khoản & SSO* trong `/admin`), hộp thoại `AuthLoginModal.tsx` và giữ tương thích ngược Legacy PIN.
+- [x] **4. Kết nối Kênh Thực tế — 9 Live Connectors (DONE):** Đã xây dựng `server/connectors/*` & tab `ConnectorsView.tsx` cho:
+  - **App Store Connect API (ES256 `.p8`)** & **Google Play Developer API (RS256 Service Account)** — kéo review hợp nhất thẳng vào Dataset.
+  - **Shopee Open Platform v2 (HMAC-SHA256)**, **TikTok Shop Open API (HMAC-SHA256)** & **MISA AMIS / PMS / POS** — kéo đơn hàng & chứng từ đối soát 3 chiều.
+  - **Lark Bot Interactive Card (HMAC secret)**, **Slack Block Kit**, **Telegram Bot API** — bắn cảnh báo đa kênh + nhật ký đồng bộ.
+  - **Gmail OAuth2 REST API** — ưu tiên #1 trong `server/email-service.js` trước SMTP & `.eml`.
+  - Đã kiểm thử E2E 100% pass qua `scripts/test_v30_roadmap.py`.
+- [ ] **5. Mở rộng GenAI Creative (Apero Style):** Từ 3 thẻ kịch bản TikTok Ads trên Tab Growth, nối thêm node HTTP trong n8n gọi **Image Gen + ElevenLabs TTS + Video Gen API** để render video/ảnh quảng cáo preview ngay trong Web App.
+- [ ] **6. AI Observability & Eval:** Tích hợp **Langfuse** hoặc bộ chấm điểm **LLM-as-a-Judge** đo tỷ lệ hallucination, độ trễ P95 và chi phí thực tế từng Sub-Agent.
+
+---
+
+## 6. Lộ Trình OmniOps ERP Doanh Nghiệp (`v4.0` — Mô hình TMĐT & Bán lẻ Đa kênh)
+
+- [x] **ERP Phase 1 — Kho vận WMS, Master SKU & Tách BOM Combo (DONE):**
+  - Schema ACID trên SQLite WAL (`server/erp/erp-schema.js`): `warehouses`, `products`, `product_bom_items`, `inventory_balances`, `stock_vouchers`, `stock_voucher_lines`, `stock_ledger`, `erp_audit_logs`.
+  - Lõi nghiệp vụ (`server/erp/inventory-service.js`, `server/erp/erp-order-sync.js`, `server/routes/erp-inventory-routes.js`): Sổ cái tồn kho bất biến, tự động bung mã Combo theo `DM-SKU-03`, tính giá vốn bình quân gia quyền, chặn xuất âm kho 100%, cưỡng chế Field-Level RBAC ẩn giá vốn (`MAT-KT-99`) khỏi mọi vai trò ngoài `bgd` & `ke_toan`, đồng bộ 1-click đơn hoàn `RETURNED` (`QT-KHO-01`) & đơn `COMPLETED`, xuất Thẻ kho CSV UTF-8 BOM, bắn cảnh báo tồn thấp ra Lark/Slack/Telegram.
+  - AI ERP Copilot: Bổ sung Code Tool #5 `kiem_tra_ton_kho_bom_code` gắn vào `Data_Ops_Agent` trong `workflows/multi_agent_studio_api.json` (`20 nodes`) + Kịch bản Demo #5 `erp-wms-bom`.
+  - Giao diện React 19: Tab **Kho vận & BOM ERP** (`web/src/app/components/features/erp/`). Kiểm thử E2E 100% pass qua `scripts/test_v40_erp_wms.py`.
+- [x] **ERP Phase 2 — OMS Quản trị Đơn hàng & Khách hàng (CRM) + Mua hàng NCC (PO) + Phê duyệt Đa cấp (DONE):**
+  - Schema ACID trên SQLite WAL (`server/erp/erp-phase2-schema.js`): `customers`, `suppliers`, `sales_orders`, `sales_order_lines`, `purchase_orders`, `purchase_order_lines`, `approval_requests`.
+  - OMS & CRM (`server/erp/oms-crm-service.js`): Giữ chỗ tồn kho nguyên tử (`inventory_balances.reserved`) kèm tách BOM Combo khi xác nhận đơn, giải phóng `reserved` khi hủy, xuất giao tách BOM + ghi COGS + cập nhật tổng đơn/doanh thu CRM, nhập hoàn tự động vào `wh_return`.
+  - Mua hàng & Phê duyệt (`server/erp/procurement-approval-service.js`, `server/routes/erp-phase2-routes.js`): 1-Click **Auto-PO** từ SKU tồn thấp, tự sinh yêu cầu phê duyệt đa cấp (`>= 2.000.000 VNĐ` bắt buộc `bgd`, `< 2.000.000 VNĐ` cấp `ke_toan`), cưỡng chế thẩm quyền duyệt từ Server JWT (trả `403` nếu sai cấp), PO đã `APPROVED` bấm Nhận hàng tự sinh phiếu `INBOUND_PO` & cập nhật giá vốn bình quân gia quyền.
+  - Giao diện React 19: Tab **OMS, Mua hàng & Duyệt** (`ErpOperationsView`, `ErpSalesOmsTab`, `ErpPurchasingTab`, `ErpApprovalsTab`). Kiểm thử E2E 100% pass qua `scripts/test_v41_erp_phase2.py`.
+- [x] **ERP Phase 3 — Tài chính – Kế toán, Báo cáo P&L, Xuất MISA AMIS & Đóng gói Docker Production VPS (DONE):**
+  - Schema & Engine (`server/erp/erp-phase3-schema.js`, `server/erp/finance-service.js`, `server/routes/erp-finance-routes.js`): Sổ Quỹ Tiền mặt/Ngân hàng ACID (chặn chi âm quỹ), tự động sinh Công nợ Phải thu (`AR`) khi OMS xuất giao, tự hủy `AR` khi hoàn hàng, tự sinh Công nợ Phải trả (`AP`) khi nhận hàng PO, tất toán 1 phần/toàn phần tự ghi sổ quỹ, Báo cáo P&L theo Kênh/SKU và Xuất CSV định khoản TT200/133 MISA AMIS (`131/5111`, `632/1561`, `1561/331`, `641`, `642`).
+  - Bảo mật tuyệt đối (`MAT-KT-99`): Khóa toàn bộ `/api/erp/finance/*` chỉ cho `bgd` & `ke_toan` (trả `403` cho các vai trò khác).
+  - Giao diện React 19: Tab **Tài chính, P&L & MISA** (`ErpFinanceView`, `ErpPnlTab`, `ErpCashflowTab`, `ErpArApTab`).
+  - Hạ tầng VPS Production: `server/Dockerfile`, `web/Dockerfile`, `web/nginx.conf`, `docker-compose.yml` (6 dịch vụ: Postgres `pgvector`, Redis, Qdrant, n8n, Gateway, Nginx Web), `scripts/migrate_sqlite_to_postgres.js` (22 bảng ERP) và `docs/VPS_PRODUCTION_DEPLOY_GUIDE.md`. Kiểm thử E2E 100% pass qua `scripts/test_v42_erp_finance.py`.

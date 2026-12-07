@@ -1,5 +1,5 @@
-// Lớp giao tiếp API duy nhất với Backend Express Gateway
-// Hỗ trợ Zero-Touch Auto-Discovery: khi mở trên Vercel ở bất kỳ máy nào, tự động tìm URL Cloudflare Tunnel mới nhất từ máy local!
+// Lớp giao tiếp API duy nhất với Backend Express Gateway v3.0
+// Hỗ trợ Zero-Touch Auto-Discovery, JWT SSO Auth (Google/Lark/Local), Hybrid RAG, Queue và Live Connectors
 
 import type {
   AdminConfigResponse,
@@ -7,29 +7,92 @@ import type {
   AdminSystemSettings,
   AgentRunResult,
   AnalyticsResponse,
+  AuthProvidersInfo,
+  AuthUser,
+  ChatOpsDeliveryItem,
+  ConnectorItem,
+  ConnectorSyncLog,
   DatasetSummaryResponse,
   DepartmentTask,
   EmailDispatchResponse,
+  ErpApprovalRequest,
+  ErpArApLedger,
+  ErpBomExplodePreview,
+  ErpCashflowEntry,
+  ErpCustomer,
+  ErpFinanceAccount,
+  ErpFinanceOverview,
+  ErpInventoryOverview,
+  ErpLedgerEntry,
+  ErpOperationsOverview,
+  ErpPnlReport,
+  ErpProductItem,
+  ErpPurchaseOrder,
+  ErpSalesOrder,
+  ErpSupplier,
+  ErpVoucherItem,
+  ErpVoucherType,
   ExecutionMode,
   HealthResponse,
   JobDetailsResponse,
   JobStatusItem,
   KnowledgeDoc,
+  QueueStatusResponse,
+  RagSearchResponse,
+  RagStatusResponse,
   StudioMode,
   UserRole,
 } from '../types/studio';
 
 const STORAGE_API_KEY = 'omniops_api_base_url';
 const STORAGE_ADMIN_TOKEN_KEY = 'omniops_admin_token';
+const STORAGE_USER_JWT_KEY = 'omniops_user_jwt';
 const GIST_ID = '8e01bc0a78127c53023fab33bbd86528';
 const GIST_API_URL = `https://api.github.com/gists/${GIST_ID}`;
 const GIST_RAW_URL = `https://gist.githubusercontent.com/quangzz/${GIST_ID}/raw/omniops-tunnel.json`;
 
-// Lưu mã phiên RBAC và phiên quản trị /admin (ký bằng HMAC-SHA256 từ Server)
 let activeSessionToken = '';
+let activeUserJwt =
+  typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_USER_JWT_KEY) || '' : '';
 let activeAdminToken =
   typeof window !== 'undefined' ? window.sessionStorage.getItem(STORAGE_ADMIN_TOKEN_KEY) || '' : '';
 let discoveredBaseUrl = '';
+
+/** Kiểm tra và tiếp nhận token SSO trả về trong URL hash (#sso_token=...) sau khi Google/Lark redirect */
+export function consumeSsoHashToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash || '';
+  if (!hash.includes('sso_token=')) return null;
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  const token = params.get('sso_token');
+  if (token) {
+    setUserAuthToken(token);
+    window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
+    return token;
+  }
+  return null;
+}
+
+export function setUserAuthToken(token: string, isAdmin = false): void {
+  activeUserJwt = token;
+  if (typeof window !== 'undefined') {
+    if (token) window.localStorage.setItem(STORAGE_USER_JWT_KEY, token);
+    else window.localStorage.removeItem(STORAGE_USER_JWT_KEY);
+  }
+  if (isAdmin && token) {
+    activeAdminToken = token;
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(STORAGE_ADMIN_TOKEN_KEY, token);
+    }
+  }
+}
+
+export function clearUserAuthToken(): void {
+  activeUserJwt = '';
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(STORAGE_USER_JWT_KEY);
+  }
+}
 
 export function hasAdminSession(): boolean {
   return Boolean(activeAdminToken);
@@ -42,7 +105,6 @@ export function clearAdminSession(): void {
   }
 }
 
-/** Chuẩn hóa URL gốc backend (bỏ dấu gạch chéo cuối) */
 function cleanBaseUrl(raw: string): string {
   return String(raw || '').trim().replace(/\/+$/, '');
 }
@@ -52,11 +114,9 @@ function isLocalhostRuntime(): boolean {
   return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 }
 
-/** Tự động truy vấn URL Cloudflare Tunnel mới nhất do máy local Watchdog đồng bộ lên GitHub Gist */
 export async function discoverLiveBackendUrl(forceRefresh = false): Promise<string> {
   if (isLocalhostRuntime()) return '';
 
-  // Ưu tiên tuyệt đối tham số ?api= nếu người dùng chủ động chỉ định
   if (typeof window !== 'undefined' && !forceRefresh) {
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get('api');
@@ -68,7 +128,6 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
     }
   }
 
-  // Nguồn 1: GitHub Gist API (không dính cache CDN, cập nhật tức thì trong <1s)
   try {
     const res = await fetch(`${GIST_API_URL}?_t=${Date.now()}`, { cache: 'no-store' });
     if (res.ok) {
@@ -79,19 +138,15 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
         if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
           const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
           discoveredBaseUrl = cleaned;
-          if (typeof window !== 'undefined') {
-            window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-          }
-          console.log('[DEBUG][discovery] Đã tự động nhận Tunnel URL mới nhất từ Gist API:', cleaned);
+          if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
           return cleaned;
         }
       }
     }
-  } catch (err) {
-    console.warn('[DEBUG][discovery] Gist API không phản hồi, chuyển nguồn dự phòng:', err);
+  } catch {
+    // Chuyển sang nguồn dự phòng Raw Gist
   }
 
-  // Nguồn 2: GitHub Gist Raw (không giới hạn rate-limit)
   try {
     const rawRes = await fetch(`${GIST_RAW_URL}?_t=${Date.now()}`, { cache: 'no-store' });
     if (rawRes.ok) {
@@ -99,20 +154,17 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
       if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
         const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
         discoveredBaseUrl = cleaned;
-        if (typeof window !== 'undefined') {
-          window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-        }
+        if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
         return cleaned;
       }
     }
   } catch {
-    // Rơi về localStorage / VITE_API_BASE_URL bên dưới
+    // Rơi về localStorage / VITE_API_BASE_URL
   }
 
   return getApiBaseUrl();
 }
 
-/** Đọc API Base URL hiện tại */
 export function getApiBaseUrl(): string {
   if (isLocalhostRuntime()) return '';
   if (discoveredBaseUrl) return discoveredBaseUrl;
@@ -125,7 +177,6 @@ export function getApiBaseUrl(): string {
       window.localStorage.setItem(STORAGE_API_KEY, cleaned);
       return cleaned;
     }
-
     const fromStorage = window.localStorage.getItem(STORAGE_API_KEY);
     if (fromStorage && /^https?:\/\//i.test(fromStorage.trim())) {
       return cleanBaseUrl(fromStorage);
@@ -134,21 +185,16 @@ export function getApiBaseUrl(): string {
   return cleanBaseUrl(import.meta.env.VITE_API_BASE_URL || '');
 }
 
-/** Cập nhật thủ công URL Backend Tunnel trong trình duyệt */
 export function setApiBaseUrl(url: string): string {
   const cleaned = cleanBaseUrl(url);
   discoveredBaseUrl = cleaned;
   if (typeof window !== 'undefined') {
-    if (cleaned) {
-      window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-    } else {
-      window.localStorage.removeItem(STORAGE_API_KEY);
-    }
+    if (cleaned) window.localStorage.setItem(STORAGE_API_KEY, cleaned);
+    else window.localStorage.removeItem(STORAGE_API_KEY);
   }
   return cleaned;
 }
 
-/** Tạo đường dẫn đầy đủ tới Backend API (dùng cho cả fetch và link tải CSV / .eml) */
 export function resolveApiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   const base = getApiBaseUrl();
@@ -161,6 +207,7 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: {
       'Content-Type': 'application/json',
+      ...(activeUserJwt ? { Authorization: `Bearer ${activeUserJwt}` } : {}),
       ...(activeSessionToken ? { 'x-omniops-session': activeSessionToken } : {}),
       ...(activeAdminToken ? { 'x-omniops-admin': activeAdminToken } : {}),
       ...(options?.headers || {}),
@@ -180,6 +227,41 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
 export const apiClient = {
   getHealth: () => requestJson<HealthResponse>('/api/health'),
 
+  // === Auth, SSO & Multi-Account Admin ===
+  getAuthProviders: () => requestJson<{ ok: boolean; providers: AuthProvidersInfo }>('/api/auth/providers'),
+
+  getCurrentUser: () => requestJson<{ ok: boolean; authenticated: boolean; user: AuthUser | null }>('/api/auth/me'),
+
+  loginWithPassword: async (email: string, password: string) => {
+    const res = await requestJson<{
+      ok: boolean;
+      token: string;
+      sessionToken: string;
+      adminToken: string | null;
+      user: AuthUser;
+      message: string;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setUserAuthToken(res.token, Boolean(res.user?.isAdmin));
+    activeSessionToken = res.token;
+    return res;
+  },
+
+  logout: async () => {
+    await requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearUserAuthToken();
+    clearAdminSession();
+    activeSessionToken = '';
+  },
+
+  getGoogleSsoUrl: (redirectTo: string) =>
+    requestJson<{ ok: boolean; url: string }>(`/api/auth/google/url?redirectTo=${encodeURIComponent(redirectTo)}`),
+
+  getLarkSsoUrl: (redirectTo: string) =>
+    requestJson<{ ok: boolean; url: string }>(`/api/auth/lark/url?redirectTo=${encodeURIComponent(redirectTo)}`),
+
   issueRoleSession: async (userRole: UserRole) => {
     const res = await requestJson<{ ok: boolean; userRole: UserRole; sessionToken: string }>('/api/auth/session', {
       method: 'POST',
@@ -189,6 +271,33 @@ export const apiClient = {
     return res;
   },
 
+  getAdminUsers: () => requestJson<{ ok: boolean; users: AuthUser[] }>('/api/admin/users'),
+
+  createAdminUser: (payload: {
+    email: string;
+    displayName: string;
+    password?: string;
+    role: UserRole;
+    isAdmin: boolean;
+    provider?: string;
+  }) =>
+    requestJson<{ ok: boolean; user: AuthUser; message: string }>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAdminUser: (id: string, patch: Partial<AuthUser> & { password?: string }) =>
+    requestJson<{ ok: boolean; user: AuthUser; message: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+
+  deleteAdminUser: (id: string) =>
+    requestJson<{ ok: boolean; deletedId: string; message: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // === Dataset & Agent ===
   getDatasetSummary: () => requestJson<DatasetSummaryResponse>('/api/dataset/summary'),
 
   switchPreset: (presetName: 'default' | 'stress_test') =>
@@ -214,10 +323,204 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
+  // === Hybrid Vector RAG & Queue ===
+  getRagStatus: () => requestJson<RagStatusResponse>('/api/rag/status'),
+
+  searchHybridRag: (query: string, userRole: UserRole, topK = 5) =>
+    requestJson<RagSearchResponse>('/api/rag/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, userRole, topK }),
+    }),
+
+  reindexRag: () => requestJson<{ ok: boolean; totalDocs: number; message: string }>('/api/rag/reindex', { method: 'POST' }),
+
+  getQueueStatus: () => requestJson<QueueStatusResponse>('/api/queue/status'),
+
+  // === Live Connectors ===
+  getConnectors: () => requestJson<{ ok: boolean; connectors: ConnectorItem[]; logs: ConnectorSyncLog[] }>('/api/connectors'),
+
+  updateConnectorConfig: (connectorId: string, payload: { enabled?: boolean; config: Record<string, string> }) =>
+    requestJson<{ ok: boolean; connector: ConnectorItem; message: string }>(
+      `/api/connectors/${encodeURIComponent(connectorId)}/config`,
+      { method: 'PUT', body: JSON.stringify(payload) }
+    ),
+
+  syncConnector: (connectorId: string, forceSandbox = false) =>
+    requestJson<{ ok: boolean; mode: string; itemsFetched: number; message: string }>(
+      `/api/connectors/${encodeURIComponent(connectorId)}/sync`,
+      { method: 'POST', body: JSON.stringify({ forceSandbox }) }
+    ),
+
+  sendChatOpsAlert: (payload: { channels: string[]; title: string; message: string; severity?: string }) =>
+    requestJson<{ ok: boolean; deliveries: ChatOpsDeliveryItem[] }>('/api/connectors/notify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // === ERP Phase 1: Kho vận (WMS), Master SKU & BOM ===
+  getErpOverview: () => requestJson<ErpInventoryOverview>('/api/erp/overview'),
+
+  upsertErpProduct: (payload: {
+    sku: string;
+    name: string;
+    category?: string;
+    productType: 'SINGLE' | 'COMBO';
+    sellPriceVnd: number;
+    costPriceVnd?: number;
+    minStockLevel: number;
+  }) =>
+    requestJson<{ ok: boolean; product: ErpProductItem; message: string }>('/api/erp/products', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  saveErpBom: (parentSku: string, items: Array<{ componentSku: string; qtyPerCombo: number }>) =>
+    requestJson<{ ok: boolean; product: ErpProductItem; message: string }>(
+      `/api/erp/bom/${encodeURIComponent(parentSku)}`,
+      { method: 'PUT', body: JSON.stringify({ items }) }
+    ),
+
+  explodeErpBom: (lines: Array<{ sku: string; qty: number }>) =>
+    requestJson<ErpBomExplodePreview>('/api/erp/bom/explode', {
+      method: 'POST',
+      body: JSON.stringify({ lines }),
+    }),
+
+  postErpVoucher: (payload: {
+    voucherType: ErpVoucherType;
+    warehouseId: string;
+    targetWarehouseId?: string;
+    refId?: string;
+    note?: string;
+    lines: Array<{ sku: string; qty: number; unitCostVnd?: number }>;
+  }) =>
+    requestJson<{ ok: boolean; voucher: ErpVoucherItem; message: string }>('/api/erp/vouchers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  syncOrdersToErpVouchers: (action: 'return_inbound' | 'outbound_completed', orderIds?: string[]) =>
+    requestJson<{ ok: boolean; processedCount: number; message: string }>('/api/erp/vouchers/from-orders', {
+      method: 'POST',
+      body: JSON.stringify({ action, orderIds }),
+    }),
+
+  getErpLedger: (params?: { sku?: string; warehouseId?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.sku) qs.set('sku', params.sku);
+    if (params?.warehouseId) qs.set('warehouseId', params.warehouseId);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<{ ok: boolean; role: string; entries: ErpLedgerEntry[] }>(`/api/erp/inventory/ledger${suffix}`);
+  },
+
+  dispatchErpLowStockAlert: (channels?: string[]) =>
+    requestJson<{ ok: boolean; alertsCount: number; deliveries: ChatOpsDeliveryItem[] }>('/api/erp/alerts/dispatch', {
+      method: 'POST',
+      body: JSON.stringify({ channels }),
+    }),
+
+  // === ERP Phase 2: OMS, CRM, Mua hàng NCC (PO) & Phê duyệt Đa cấp ===
+  getErpOperationsOverview: () => requestJson<ErpOperationsOverview>('/api/erp/operations/overview'),
+
+  createErpCustomer: (payload: { name: string; phone?: string; email?: string; channel: string; tier?: string }) =>
+    requestJson<{ ok: boolean; customer: ErpCustomer; message: string }>('/api/erp/customers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createErpSalesOrder: (payload: {
+    customerId?: string;
+    customerName?: string;
+    channel: string;
+    warehouseId: string;
+    autoConfirm: boolean;
+    note?: string;
+    lines: Array<{ sku: string; qty: number }>;
+  }) =>
+    requestJson<{ ok: boolean; order: ErpSalesOrder; message: string }>('/api/erp/sales-orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  transitionErpSalesOrder: (orderId: string, action: 'confirm' | 'fulfill' | 'cancel' | 'return') =>
+    requestJson<{ ok: boolean; order: ErpSalesOrder; message: string }>(
+      `/api/erp/sales-orders/${encodeURIComponent(orderId)}/transition`,
+      { method: 'POST', body: JSON.stringify({ action }) }
+    ),
+
+  createErpSupplier: (payload: { name: string; contactName?: string; phone?: string; paymentTerms?: string }) =>
+    requestJson<{ ok: boolean; supplier: ErpSupplier; message: string }>('/api/erp/suppliers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createErpPurchaseOrder: (payload: {
+    supplierId: string;
+    warehouseId: string;
+    note?: string;
+    lines: Array<{ sku: string; qty: number; unitCostVnd?: number }>;
+  }) =>
+    requestJson<{ ok: boolean; purchaseOrder: ErpPurchaseOrder; message: string }>('/api/erp/purchase-orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  autoGenerateLowStockPo: (payload?: { supplierId?: string; warehouseId?: string }) =>
+    requestJson<{ ok: boolean; purchaseOrder: ErpPurchaseOrder; message: string }>(
+      '/api/erp/purchase-orders/auto-low-stock',
+      { method: 'POST', body: JSON.stringify(payload || {}) }
+    ),
+
+  receiveErpPurchaseOrder: (poId: string) =>
+    requestJson<{ ok: boolean; purchaseOrder: ErpPurchaseOrder; voucherNo: string; message: string }>(
+      `/api/erp/purchase-orders/${encodeURIComponent(poId)}/receive`,
+      { method: 'POST' }
+    ),
+
+  createErpApproval: (payload: { title: string; description?: string; requestType: string; amountVnd: number }) =>
+    requestJson<{ ok: boolean; approval: ErpApprovalRequest; message: string }>('/api/erp/approvals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  decideErpApproval: (approvalId: string, payload: { decision: 'APPROVED' | 'REJECTED'; decisionNote?: string; notifyChatOps?: boolean }) =>
+    requestJson<{ ok: boolean; approval: ErpApprovalRequest; message: string }>(
+      `/api/erp/approvals/${encodeURIComponent(approvalId)}/decide`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  // === ERP Phase 3: Tài chính – Kế toán, Sổ Quỹ, Công nợ AR/AP & P&L / MISA ===
+  getErpFinanceOverview: () => requestJson<ErpFinanceOverview>('/api/erp/finance/overview'),
+
+  getErpFinanceAccounts: () => requestJson<{ ok: boolean; accounts: ErpFinanceAccount[] }>('/api/erp/finance/accounts'),
+
+  getErpArAp: () => requestJson<{ ok: boolean; items: ErpArApLedger[] }>('/api/erp/finance/ar-ap'),
+
+  getErpFinancePnl: () => requestJson<{ ok: boolean } & ErpPnlReport>('/api/erp/finance/pnl'),
+
+  postErpCashflow: (payload: {
+    entryType: 'RECEIPT' | 'PAYMENT';
+    accountId: string;
+    category: string;
+    amountVnd: number;
+    counterpartyName?: string;
+    note?: string;
+  }) =>
+    requestJson<{ ok: boolean; entry: ErpCashflowEntry; message: string }>('/api/erp/finance/cashflow', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  settleErpArAp: (ledgerId: string, payload: { amountVnd?: number; accountId?: string; note?: string }) =>
+    requestJson<{ ok: boolean; ledgerNo: string; status: string; cashflowNo: string; message: string }>(
+      `/api/erp/finance/ar-ap/${encodeURIComponent(ledgerId)}/settle`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  // === Jobs, Analytics, Email & Admin ===
   getJobs: () => requestJson<{ ok: boolean; jobs: JobStatusItem[] }>('/api/jobs'),
-
   getJobDetails: (jobId: string) => requestJson<JobDetailsResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
-
   getAnalytics: () => requestJson<AnalyticsResponse>('/api/analytics'),
 
   trackEvent: (eventName: string, payload?: Record<string, unknown>) =>
@@ -254,16 +557,10 @@ export const apiClient = {
   },
 
   saveAdminScenarios: (scenarios: AdminScenarioItem[]) =>
-    requestJson<AdminConfigResponse>('/api/admin/scenarios', {
-      method: 'PUT',
-      body: JSON.stringify({ scenarios }),
-    }),
+    requestJson<AdminConfigResponse>('/api/admin/scenarios', { method: 'PUT', body: JSON.stringify({ scenarios }) }),
 
   saveAdminSettings: (settings: AdminSystemSettings) =>
-    requestJson<AdminConfigResponse>('/api/admin/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ settings }),
-    }),
+    requestJson<AdminConfigResponse>('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ settings }) }),
 
   saveAdminKnowledgeBase: (knowledgeBase: KnowledgeDoc[]) =>
     requestJson<{ ok: boolean; knowledgeBase: KnowledgeDoc[]; message: string }>('/api/admin/knowledge-base', {
@@ -277,18 +574,13 @@ export const apiClient = {
       body: JSON.stringify({ tasks }),
     }),
 
-  resetAdminConfig: () =>
-    requestJson<AdminConfigResponse>('/api/admin/reset', {
-      method: 'POST',
-    }),
+  resetAdminConfig: () => requestJson<AdminConfigResponse>('/api/admin/reset', { method: 'POST' }),
 };
 
-/** Định dạng tiền tệ VNĐ dễ đọc */
 export function formatVnd(amount: number): string {
   return `${Number(amount || 0).toLocaleString('vi-VN')} ₫`;
 }
 
-/** Danh sách cấu hình vai trò RBAC hiển thị trên thanh điều khiển */
 export const ROLE_OPTIONS: Array<{
   id: UserRole;
   label: string;

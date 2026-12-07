@@ -1,7 +1,7 @@
 {
   "name": "omniops-ai-studio-server",
-  "version": "2.0.0",
-  "description": "Backend API Gateway, Job Logger & Telemetry cho OmniOps AI Studio (n8n Multi-Agent)",
+  "version": "3.0.0",
+  "description": "Backend API Gateway v3.0 (SQLite WAL/Postgres, Redis Queue, Hybrid Vector RAG, Google/Lark SSO, Live Connectors) cho OmniOps AI Studio",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -11,6 +11,8 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "nodemailer": "^6.9.16"
+    "ioredis": "^5.4.2",
+    "nodemailer": "^6.9.16",
+    "pg": "^8.13.1"
   }
 }

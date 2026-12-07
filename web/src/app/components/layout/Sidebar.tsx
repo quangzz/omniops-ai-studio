@@ -1,9 +1,13 @@
 import {
   Activity,
   Bot,
+  Boxes,
+  Briefcase,
   Cpu,
   Database,
   ExternalLink,
+  Landmark,
+  Plug,
   Settings,
   Sparkles,
 } from 'lucide-react';
@@ -20,10 +24,14 @@ interface SidebarProps {
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; desc: string; icon: typeof Bot }> = [
   { id: 'command', label: 'Trung tâm Multi-Agent', desc: 'Điều phối & RBAC thực', icon: Bot },
+  { id: 'erp_inventory', label: 'Kho vận & BOM ERP', desc: 'Nhập-Xuất-Tồn & Tách Combo', icon: Boxes },
+  { id: 'erp_operations', label: 'OMS, Mua hàng & Duyệt', desc: 'Đơn bán, PO & Phê duyệt BGĐ', icon: Briefcase },
+  { id: 'erp_finance', label: 'Tài chính, P&L & MISA', desc: 'Quỹ, AR/AP & Bảo mật MAT-KT-99', icon: Landmark },
   { id: 'data', label: 'Dữ liệu & Upload CSV', desc: 'Đối soát động 0% sai số', icon: Database },
   { id: 'growth', label: 'Growth & AI Creative', desc: 'App Review + Ads TikTok', icon: Sparkles },
+  { id: 'connectors', label: 'Kênh Kết nối Thực tế', desc: 'Store, ERP, Lark & Gmail', icon: Plug },
   { id: 'analytics', label: 'Hành vi & Job Logs', desc: 'Telemetry & Audit Trail', icon: Activity },
-  { id: 'architecture', label: 'Kiến trúc & n8n Live', desc: 'Trạng thái & Canvas', icon: Cpu },
+  { id: 'architecture', label: 'Kiến trúc & Hybrid RAG', desc: 'WAL, Queue & Vector RAG', icon: Cpu },
 ];
 
 /** Thanh điều hướng bên trái cho toàn bộ Studio */
@@ -105,8 +113,8 @@ export function Sidebar({
             </span>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-            Dual Gemini: <span className="font-mono text-slate-300">3.1-flash-lite</span> +{' '}
-            <span className="font-mono text-slate-300">3.8-flash</span>
+            Storage: <span className="font-mono text-emerald-300">{health?.storage?.journalMode || 'WAL'}</span> · RAG:{' '}
+            <span className="font-mono text-violet-300">{health?.rag?.indexedDocs ?? 6} docs</span>
           </p>
           <button
             type="button"

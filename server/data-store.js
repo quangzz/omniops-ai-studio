@@ -1,23 +1,20 @@
 /**
- * Quản lý kho dữ liệu động (Single Source of Truth) tại n8n-lab/data/:
+ * Quản lý kho dữ liệu động (Single Source of Truth) lưu trữ trên SQLite WAL (`data/omniops.sqlite`):
+ * - Tự động migrate dữ liệu từ các file CSV/JSON mẫu ở lần chạy đầu tiên
  * - Hỗ trợ parse CSV chuẩn RFC-4180 (có dấu ngoặc kép, phẩy trong text, UTF-8 BOM)
- * - Cho phép upload CSV đơn hàng hoặc App Reviews thật ngay khi demo
- * - Cho phép chuyển 1-click giữa bộ mẫu chuẩn và bộ Stress Test
+ * - Hỗ trợ upload CSV thật, chuyển Preset 1-click và nạp dữ liệu từ Live Connectors (Shopee/TikTok/MISA/App Stores)
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { DATA_DIR, REPORTS_DIR, ROOT_DIR, getDb, withTransaction } from './storage/db.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-export const ROOT_DIR = path.resolve(__dirname, '..');
-export const DATA_DIR = path.join(ROOT_DIR, 'data');
-export const REPORTS_DIR = path.join(ROOT_DIR, 'reports');
+export { DATA_DIR, REPORTS_DIR, ROOT_DIR };
 
-const ACTIVE_STATE_PATH = path.join(DATA_DIR, 'active_dataset_state.json');
+const LEGACY_STATE_PATH = path.join(DATA_DIR, 'active_dataset_state.json');
+const KNOWLEDGE_JSON_PATH = path.join(DATA_DIR, 'knowledge_base.json');
 
-/** Parse chuỗi CSV chuẩn (hỗ trợ UTF-8 BOM và trường có dấu ngoặc kép chứa dấu phẩy) */
+/** Parse chuỗi CSV chuẩn RFC-4180 (hỗ trợ UTF-8 BOM và trường có dấu ngoặc kép chứa dấu phẩy) */
 export function parseCsvText(rawText) {
   const clean = String(rawText || '').replace(/^\uFEFF/, '').trim();
   if (!clean) return [];
@@ -98,54 +95,159 @@ function loadDefaultReviews() {
   return parseCsvText(fs.readFileSync(filePath, 'utf8'));
 }
 
-export function loadKnowledgeBase() {
-  const filePath = path.join(DATA_DIR, 'knowledge_base.json');
-  if (!fs.existsSync(filePath)) return [];
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+/** Seed Kho Tri thức vào bảng knowledge_docs nếu bảng đang trống */
+function ensureKnowledgeSeeded() {
+  const db = getDb();
+  const count = db.prepare('SELECT COUNT(*) AS c FROM knowledge_docs').get()?.c || 0;
+  if (count > 0) return;
+
+  if (!fs.existsSync(KNOWLEDGE_JSON_PATH)) return;
+  const seedDocs = JSON.parse(fs.readFileSync(KNOWLEDGE_JSON_PATH, 'utf8'));
+  const now = new Date().toISOString();
+
+  withTransaction((tx) => {
+    const stmt = tx.prepare(
+      `INSERT OR REPLACE INTO knowledge_docs
+       (doc_id, category, title, allowed_depts_json, keywords_json, content, sort_order, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    seedDocs.forEach((d, idx) => {
+      stmt.run(
+        String(d.doc_id || `DOC-${idx + 1}`),
+        String(d.category || 'Quy định nội bộ'),
+        String(d.title || ''),
+        JSON.stringify(Array.isArray(d.allowed_depts) ? d.allowed_depts : ['bgd']),
+        JSON.stringify(Array.isArray(d.keywords) ? d.keywords : []),
+        String(d.content || ''),
+        idx,
+        now
+      );
+    });
+  });
 }
 
-/** Đọc trạng thái dataset đang kích hoạt (hoặc tự khởi tạo từ file mẫu) */
-export function getActiveDataset() {
-  if (!fs.existsSync(REPORTS_DIR)) fs.mkdirSync(REPORTS_DIR, { recursive: true });
+/** Đọc toàn bộ Kho Tri thức & RBAC từ SQLite WAL */
+export function loadKnowledgeBase() {
+  ensureKnowledgeSeeded();
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT doc_id, category, title, allowed_depts_json, keywords_json, content
+       FROM knowledge_docs
+       ORDER BY sort_order ASC, doc_id ASC`
+    )
+    .all();
 
-  if (fs.existsSync(ACTIVE_STATE_PATH)) {
+  return rows.map((r) => ({
+    doc_id: r.doc_id,
+    category: r.category,
+    title: r.title,
+    allowed_depts: JSON.parse(r.allowed_depts_json || '["bgd"]'),
+    keywords: JSON.parse(r.keywords_json || '[]'),
+    content: r.content,
+  }));
+}
+
+/** Khởi tạo bản ghi dataset_state trong SQLite WAL (migrate từ file JSON cũ nếu có) */
+function ensureDatasetSeeded() {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM dataset_state WHERE id = 1').get();
+  if (existing) return;
+
+  let seed = null;
+  if (fs.existsSync(LEGACY_STATE_PATH)) {
     try {
-      const saved = JSON.parse(fs.readFileSync(ACTIVE_STATE_PATH, 'utf8'));
-      return {
-        ...saved,
-        knowledgeBase: loadKnowledgeBase(),
-      };
+      const legacy = JSON.parse(fs.readFileSync(LEGACY_STATE_PATH, 'utf8'));
+      if (Array.isArray(legacy.orders) && Array.isArray(legacy.reviews)) {
+        seed = {
+          presetName: legacy.presetName || 'default',
+          ordersSource: legacy.ordersSource || 'sample_shopee_orders.csv',
+          reviewsSource: legacy.reviewsSource || 'sample_app_reviews.csv',
+          updatedAt: legacy.updatedAt || new Date().toISOString(),
+          orders: legacy.orders,
+          tasks: Array.isArray(legacy.tasks) ? legacy.tasks : loadDefaultTasks(),
+          reviews: legacy.reviews,
+        };
+      }
     } catch {
-      // Nếu file lỗi thì khởi tạo lại bên dưới
+      seed = null;
     }
   }
 
-  const initial = {
-    presetName: 'default',
-    ordersSource: 'sample_shopee_orders.csv',
-    reviewsSource: 'sample_app_reviews.csv',
-    updatedAt: new Date().toISOString(),
-    orders: loadDefaultOrders('default'),
-    tasks: loadDefaultTasks(),
-    reviews: loadDefaultReviews(),
-  };
-  fs.writeFileSync(ACTIVE_STATE_PATH, JSON.stringify(initial, null, 2), 'utf8');
-  return { ...initial, knowledgeBase: loadKnowledgeBase() };
+  if (!seed) {
+    seed = {
+      presetName: 'default',
+      ordersSource: 'sample_shopee_orders.csv (5 đơn)',
+      reviewsSource: 'sample_app_reviews.csv (18 reviews)',
+      updatedAt: new Date().toISOString(),
+      orders: loadDefaultOrders('default'),
+      tasks: loadDefaultTasks(),
+      reviews: loadDefaultReviews(),
+    };
+  }
+
+  db.prepare(
+    `INSERT INTO dataset_state
+     (id, preset_name, orders_source, reviews_source, orders_json, tasks_json, reviews_json, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    seed.presetName,
+    seed.ordersSource,
+    seed.reviewsSource,
+    JSON.stringify(seed.orders),
+    JSON.stringify(seed.tasks),
+    JSON.stringify(seed.reviews),
+    seed.updatedAt
+  );
 }
 
-/** Lưu cập nhật dataset đang kích hoạt */
-function saveActiveDataset(state) {
-  const toSave = {
+/** Đọc trạng thái dataset đang kích hoạt từ SQLite WAL */
+export function getActiveDataset() {
+  ensureDatasetSeeded();
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM dataset_state WHERE id = 1').get();
+
+  return {
+    presetName: row.preset_name,
+    ordersSource: row.orders_source,
+    reviewsSource: row.reviews_source,
+    updatedAt: row.updated_at,
+    orders: JSON.parse(row.orders_json || '[]'),
+    tasks: JSON.parse(row.tasks_json || '[]'),
+    reviews: JSON.parse(row.reviews_json || '[]'),
+    knowledgeBase: loadKnowledgeBase(),
+  };
+}
+
+/** Lưu cập nhật dataset đang kích hoạt vào SQLite WAL (ACID atomic write) */
+export function saveActiveDataset(state) {
+  const db = getDb();
+  const updatedAt = new Date().toISOString();
+
+  db.prepare(
+    `INSERT OR REPLACE INTO dataset_state
+     (id, preset_name, orders_source, reviews_source, orders_json, tasks_json, reviews_json, updated_at)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    state.presetName,
+    state.ordersSource,
+    state.reviewsSource,
+    JSON.stringify(state.orders || []),
+    JSON.stringify(state.tasks || []),
+    JSON.stringify(state.reviews || []),
+    updatedAt
+  );
+
+  return {
     presetName: state.presetName,
     ordersSource: state.ordersSource,
     reviewsSource: state.reviewsSource,
-    updatedAt: new Date().toISOString(),
-    orders: state.orders,
-    tasks: state.tasks,
-    reviews: state.reviews,
+    updatedAt,
+    orders: state.orders || [],
+    tasks: state.tasks || [],
+    reviews: state.reviews || [],
+    knowledgeBase: loadKnowledgeBase(),
   };
-  fs.writeFileSync(ACTIVE_STATE_PATH, JSON.stringify(toSave, null, 2), 'utf8');
-  return { ...toSave, knowledgeBase: loadKnowledgeBase() };
 }
 
 /** Chuyển nhanh bộ dữ liệu mẫu (default | stress_test) */
@@ -159,7 +261,8 @@ export function switchPreset(presetName) {
   return saveActiveDataset({
     ...current,
     presetName: safePreset,
-    ordersSource: safePreset === 'stress_test' ? 'sample_orders_stress_test.csv (12 đơn)' : 'sample_shopee_orders.csv (5 đơn)',
+    ordersSource:
+      safePreset === 'stress_test' ? 'sample_orders_stress_test.csv (12 đơn)' : 'sample_shopee_orders.csv (5 đơn)',
     reviewsSource: 'sample_app_reviews.csv (18 reviews)',
     orders: nextOrders,
     tasks: nextTasks,
@@ -212,4 +315,64 @@ export function uploadCsvDataset(type, csvText, fileName = 'uploaded.csv') {
   }
 
   throw new Error(`Loại dataset không hỗ trợ: ${type}`);
+}
+
+/** Hợp nhất đơn hàng mới đồng bộ từ Live Connector (Shopee / TikTok / MISA / PMS-POS) */
+export function mergeConnectorOrders(incomingOrders = [], sourceLabel = 'Live Connector') {
+  const current = getActiveDataset();
+  const byId = new Map(current.orders.map((o) => [String(o.order_id), o]));
+
+  let inserted = 0;
+  let updated = 0;
+  for (const order of incomingOrders) {
+    const key = String(order.order_id || '').trim();
+    if (!key) continue;
+    if (byId.has(key)) {
+      byId.set(key, { ...byId.get(key), ...order });
+      updated += 1;
+    } else {
+      byId.set(key, order);
+      inserted += 1;
+    }
+  }
+
+  const merged = Array.from(byId.values());
+  const next = saveActiveDataset({
+    ...current,
+    presetName: 'live_connector',
+    ordersSource: `${sourceLabel} (${merged.length} đơn tổng)`,
+    orders: merged,
+  });
+
+  return { dataset: next, inserted, updated, total: merged.length };
+}
+
+/** Hợp nhất đánh giá App Store / Google Play mới kéo từ Live Connector */
+export function mergeConnectorReviews(incomingReviews = [], sourceLabel = 'Live Connector') {
+  const current = getActiveDataset();
+  const byId = new Map(current.reviews.map((r) => [String(r.review_id), r]));
+
+  let inserted = 0;
+  let updated = 0;
+  for (const rev of incomingReviews) {
+    const key = String(rev.review_id || '').trim();
+    if (!key) continue;
+    if (byId.has(key)) {
+      byId.set(key, { ...byId.get(key), ...rev });
+      updated += 1;
+    } else {
+      byId.set(key, rev);
+      inserted += 1;
+    }
+  }
+
+  const merged = Array.from(byId.values());
+  const next = saveActiveDataset({
+    ...current,
+    presetName: 'live_connector',
+    reviewsSource: `${sourceLabel} (${merged.length} reviews tổng)`,
+    reviews: merged,
+  });
+
+  return { dataset: next, inserted, updated, total: merged.length };
 }

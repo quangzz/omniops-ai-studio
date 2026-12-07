@@ -1,20 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
-  KeyRound,
-  Lock,
   LogOut,
   Settings,
   ShieldCheck,
-  Sliders,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import type {
   AdminConfigResponse,
   AdminScenarioItem,
   AdminSystemSettings,
+  AuthUser,
   DatasetSummaryResponse,
   DepartmentTask,
   KnowledgeDoc,
@@ -24,26 +23,36 @@ import { Badge } from '../../ui/Badge';
 import { AdminScenariosEditor } from './AdminScenariosEditor';
 import { AdminKnowledgeEditor } from './AdminKnowledgeEditor';
 import { AdminSettingsEditor, AdminTasksEditor } from './AdminSettingsTasksEditor';
+import { AdminUsersEditor } from './AdminUsersEditor';
+import { AdminUnlockCard } from './AdminUnlockCard';
 
 interface AdminPanelViewProps {
   config: AdminConfigResponse | null;
   dataset: DatasetSummaryResponse | null;
+  authUser: AuthUser | null;
+  onAuthenticated: (user: AuthUser) => void;
   onExitAdmin: () => void;
   onConfigSaved: () => Promise<void>;
 }
 
-type AdminTab = 'scenarios' | 'kb' | 'settings' | 'tasks';
+type AdminTab = 'scenarios' | 'kb' | 'users' | 'settings' | 'tasks';
 
-/** Trang quản trị độc lập /admin cho phép chỉnh sửa kịch bản, RBAC, prompt và đầu việc theo thời gian thực */
-export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: AdminPanelViewProps) {
-  const [unlocked, setUnlocked] = useState(() => hasAdminSession());
-  const [pinInput, setPinInput] = useState('');
+/** Trang quản trị độc lập /admin: quản lý Đa tài khoản SSO, Kịch bản, Hybrid RAG, Prompt & Đầu việc */
+export function AdminPanelView({
+  config,
+  dataset,
+  authUser,
+  onAuthenticated,
+  onExitAdmin,
+  onConfigSaved,
+}: AdminPanelViewProps) {
+  const [unlocked, setUnlocked] = useState(() => hasAdminSession() || Boolean(authUser?.isAdmin));
   const [activeSubTab, setActiveSubTab] = useState<AdminTab>('scenarios');
   const [scenarios, setScenarios] = useState<AdminScenarioItem[]>(config?.scenarios || []);
   const [settings, setSettings] = useState<AdminSystemSettings>(
     config?.settings || {
       studioTitle: 'OmniOps AI Studio',
-      studioSubtitle: 'Multi-Agent & Growth Engine',
+      studioSubtitle: 'Multi-Agent & Growth Engine v3.0',
       defaultExecutionMode: 'fast',
       n8nTimeoutSec: 90,
       customSystemDirectives: '',
@@ -53,6 +62,10 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
   const [tasks, setTasks] = useState<DepartmentTask[]>(dataset?.tasks || []);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (authUser?.isAdmin) setUnlocked(true);
+  }, [authUser]);
 
   useEffect(() => {
     if (config) {
@@ -68,22 +81,6 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
     }
   }, [dataset]);
 
-  async function handleUnlock(e: FormEvent) {
-    e.preventDefault();
-    setNotice(null);
-    setSaving(true);
-    try {
-      const res = await apiClient.unlockAdmin(pinInput);
-      setUnlocked(true);
-      setPinInput('');
-      setNotice({ tone: 'ok', text: res.message });
-    } catch (err) {
-      setNotice({ tone: 'err', text: err instanceof Error ? err.message : 'Mã PIN không đúng.' });
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function runSave(action: () => Promise<{ message?: string }>) {
     setSaving(true);
     setNotice(null);
@@ -93,7 +90,7 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
       setNotice({ tone: 'ok', text: res.message || 'Đã lưu thay đổi hệ thống thành công!' });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không thể lưu cấu hình.';
-      if (!hasAdminSession()) setUnlocked(false);
+      if (!hasAdminSession() && !authUser?.isAdmin) setUnlocked(false);
       setNotice({ tone: 'err', text: msg });
     } finally {
       setSaving(false);
@@ -117,11 +114,11 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-extrabold text-white">Bảng Điều Chỉnh Hệ Thống (/admin)</h1>
                 <Badge tone={unlocked ? 'success' : 'warning'}>
-                  {unlocked ? 'HMAC Admin Unlocked' : 'Đang khóa'}
+                  {unlocked ? (authUser?.isAdmin ? `JWT Admin: ${authUser.email}` : 'Admin Unlocked') : 'Đang khóa'}
                 </Badge>
               </div>
               <p className="text-xs text-slate-400">
-                Chỉnh sửa trực tiếp kịch bản Demo, Kho Tri thức RBAC, Prompt điều hành & Đầu việc — lưu thật vào Backend local.
+                Quản trị Đa tài khoản SSO, Kịch bản Demo, Kho Tri thức Hybrid Vector RAG, Prompt & Đầu việc — lưu ACID trên SQLite WAL.
               </p>
             </div>
           </div>
@@ -157,50 +154,22 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
         )}
 
         {!unlocked ? (
-          <section className="mx-auto mt-10 max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
-                <Lock className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-white">Xác thực Quyền Quản Trị</h2>
-                <p className="text-xs text-slate-400">Bảo vệ cấu hình hệ thống công khai bằng mã PIN ký HMAC-SHA256</p>
-              </div>
-            </div>
-
-            <form onSubmit={handleUnlock} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-300">Nhập mã Admin PIN</label>
-                <input
-                  type="password"
-                  required
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value)}
-                  placeholder="Nhập mã PIN quản trị..."
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
-                />
-                <p className="mt-1.5 text-[11px] text-slate-400">
-                  Mặc định cho buổi demo: <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-indigo-300">apero2026</code> (có thể đổi bằng biến <code className="font-mono">ADMIN_PIN</code> trong server/.env).
-                </p>
-              </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-              >
-                <KeyRound className="h-4 w-4" />
-                {saving ? 'Đang xác thực...' : 'Mở khóa Bảng Điều Chỉnh /admin'}
-              </button>
-            </form>
-          </section>
+          <AdminUnlockCard
+            onAuthenticated={onAuthenticated}
+            onUnlocked={(msg) => {
+              setUnlocked(true);
+              setNotice({ tone: 'ok', text: msg });
+            }}
+            onError={(msg) => setNotice({ tone: 'err', text: msg })}
+          />
         ) : (
           <>
-            {/* 4 Tab quản trị */}
             <div className="flex flex-wrap gap-2">
               {(
                 [
                   ['scenarios', 'Kịch bản Demo 1-Click', Sparkles],
-                  ['kb', 'Kho Tri thức & RBAC', ShieldCheck],
+                  ['kb', 'Kho Tri thức & Vector RAG', ShieldCheck],
+                  ['users', 'Tài khoản & SSO', Users],
                   ['settings', 'Cấu hình & Prompt', Settings],
                   ['tasks', 'Đầu việc 5 Phòng', ClipboardList],
                 ] as const
@@ -238,6 +207,8 @@ export function AdminPanelView({ config, dataset, onExitAdmin, onConfigSaved }: 
                 onSave={() => runSave(() => apiClient.saveAdminKnowledgeBase(kbDocs))}
               />
             )}
+
+            {activeSubTab === 'users' && <AdminUsersEditor onNotice={setNotice} />}
 
             {activeSubTab === 'settings' && (
               <AdminSettingsEditor

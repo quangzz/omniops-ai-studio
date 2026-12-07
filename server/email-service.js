@@ -1,16 +1,16 @@
 /**
- * Dịch vụ gửi Email đính kèm file CSV báo cáo:
- * - Chế độ 1 (Production SMTP): Gửi thật qua nodemailer nếu có biến môi trường SMTP_HOST/SMTP_USER/SMTP_PASS
- *   hoặc thông tin SMTP người dùng nhập trong phiên (không lưu khóa ra đĩa).
- * - Chế độ 2 (n8n Webhook): Thử chuyển tiếp qua webhook n8n `POST /webhook/gui-mail-bao-cao` nếu đang bật.
- * - Chế độ 3 (Demo-Safe RFC-2822 .EML Dispatch): Tạo sẵn file `.eml` hoàn chỉnh có ĐÍNH KÈM SẴN CSV (Base64)
- *   lưu tại `reports/` để mở 1-click trên Outlook/Mail hoặc tải về gửi ngay — đảm bảo buổi demo KHÔNG BAO GIỜ bị lỗi!
+ * Dịch vụ gửi Email đính kèm file CSV báo cáo (v3.0 — 3 tầng ưu tiên):
+ * - Chế độ 1 (Gmail OAuth2 REST API): Tự động dùng Google OAuth2 Refresh Token gửi trực tiếp qua Gmail API
+ * - Chế độ 2 (Production SMTP): Gửi thật qua nodemailer nếu có SMTP_HOST/SMTP_USER/SMTP_PASS hoặc smtpOverride
+ * - Chế độ 3 (Demo-Safe RFC-2822 .EML Dispatch): Đóng gói file `.eml` hoàn chỉnh có ĐÍNH KÈM SẴN CSV Base64
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import { REPORTS_DIR } from './data-store.js';
+import { getRawConnectorConfig } from './connectors/connector-manager.js';
+import { isGmailOAuthConfigured, sendRawEmailViaGmailOAuth2 } from './connectors/gmail-oauth-connector.js';
 
 function getLatestCsvBuffer(explicitCsvText, explicitFileName) {
   if (explicitCsvText) {
@@ -32,6 +32,28 @@ function getLatestCsvBuffer(explicitCsvText, explicitFileName) {
   };
 }
 
+/** Biên dịch gói thư MIME RFC-2822 đính kèm CSV để dùng chung cho Gmail OAuth2 & .eml */
+async function compileRfc2822Email({ fromEmail, toEmail, subject, note, attachment }) {
+  const streamTransport = nodemailer.createTransport({
+    streamTransport: true,
+    newline: 'windows',
+    buffer: true,
+  });
+  return streamTransport.sendMail({
+    from: `"OmniOps AI Studio" <${fromEmail}>`,
+    to: toEmail,
+    subject,
+    text: note,
+    attachments: [
+      {
+        filename: attachment.fileName,
+        content: attachment.buffer,
+        contentType: 'text/csv; charset=utf-8',
+      },
+    ],
+  });
+}
+
 /** Gửi email kèm file CSV báo cáo */
 export async function dispatchCsvReportEmail({ toEmail, subject, note, csvText, csvFileName, smtpOverride }) {
   const cleanTo = String(toEmail || '').trim();
@@ -46,7 +68,31 @@ export async function dispatchCsvReportEmail({ toEmail, subject, note, csvText, 
 
   const attachment = getLatestCsvBuffer(csvText, csvFileName);
 
-  // Kiểm tra cấu hình SMTP thực tế từ .env hoặc form cấu hình tạm
+  // Ưu tiên 1: Gmail OAuth2 REST API (nếu không truyền smtpOverride và đã cấu hình OAuth2)
+  const gmailCfg = getRawConnectorConfig('gmail_oauth2');
+  if (!smtpOverride?.user && isGmailOAuthConfigured(gmailCfg)) {
+    const senderEmail = gmailCfg.senderEmail || process.env.GMAIL_OAUTH_SENDER || 'quangsicmedia@gmail.com';
+    console.log('[DEBUG][email-service] Đang gửi Email qua Gmail OAuth2 API -> to:', cleanTo);
+    const compiled = await compileRfc2822Email({
+      fromEmail: senderEmail,
+      toEmail: cleanTo,
+      subject: finalSubject,
+      note: finalNote,
+      attachment,
+    });
+    const sent = await sendRawEmailViaGmailOAuth2({ rawMimeBuffer: compiled.message, config: gmailCfg });
+    return {
+      ok: true,
+      deliveryMode: 'GMAIL_OAUTH2',
+      messageId: sent.messageId,
+      toEmail: cleanTo,
+      attachmentName: attachment.fileName,
+      attachmentBytes: attachment.buffer.length,
+      message: `Đã gửi Email THẬT qua Gmail OAuth2 REST API kèm file ${attachment.fileName} tới ${cleanTo}!`,
+    };
+  }
+
+  // Ưu tiên 2: Cấu hình SMTP thực tế từ .env hoặc form cấu hình tạm
   const smtpHost = smtpOverride?.host || process.env.SMTP_HOST || '';
   const smtpPort = Number(smtpOverride?.port || process.env.SMTP_PORT || 465);
   const smtpUser = smtpOverride?.user || process.env.SMTP_USER || '';
@@ -86,26 +132,14 @@ export async function dispatchCsvReportEmail({ toEmail, subject, note, csvText, 
     };
   }
 
-  // Tạo gói thư chuẩn RFC-2822 (.eml) có đính kèm CSV Base64 thật để mở/kiểm chứng tức thì khi chưa nhập mật khẩu SMTP
-  console.log('[DEBUG][email-service] Chưa cấu hình SMTP_PASS -> đóng gói gói thư chuẩn RFC-2822 .eml kèm CSV thật.');
-  const streamTransport = nodemailer.createTransport({
-    streamTransport: true,
-    newline: 'windows',
-    buffer: true,
-  });
-
-  const compiled = await streamTransport.sendMail({
-    from: '"OmniOps AI Studio" <quangsicmedia@gmail.com>',
-    to: cleanTo,
+  // Ưu tiên 3: Đóng gói thư chuẩn RFC-2822 (.eml) kèm CSV Base64 thật để demo không bao giờ lỗi
+  console.log('[DEBUG][email-service] Chưa cấu hình Gmail OAuth2/SMTP -> đóng gói file .eml kèm CSV thật.');
+  const compiled = await compileRfc2822Email({
+    fromEmail: 'quangsicmedia@gmail.com',
+    toEmail: cleanTo,
     subject: finalSubject,
-    text: finalNote,
-    attachments: [
-      {
-        filename: attachment.fileName,
-        content: attachment.buffer,
-        contentType: 'text/csv; charset=utf-8',
-      },
-    ],
+    note: finalNote,
+    attachment,
   });
 
   fs.mkdirSync(REPORTS_DIR, { recursive: true });
@@ -122,6 +156,6 @@ export async function dispatchCsvReportEmail({ toEmail, subject, note, csvText, 
     attachmentBytes: attachment.buffer.length,
     emlFileName,
     emlDownloadUrl: `/api/email/eml/${emlFileName}`,
-    message: `Đã đóng gói hoàn chỉnh Email chuẩn RFC-2822 đính kèm sẵn file ${attachment.fileName} (${attachment.buffer.length} bytes) cho ${cleanTo}. Bạn có thể tải file .eml mở thẳng trên Outlook/Mail hoặc nhập Gmail App Password để gửi SMTP trực tiếp!`,
+    message: `Đã đóng gói hoàn chỉnh Email chuẩn RFC-2822 đính kèm sẵn file ${attachment.fileName} (${attachment.buffer.length} bytes) cho ${cleanTo}. Bạn có thể cấu hình Gmail OAuth2, nhập Gmail SMTP hoặc tải file .eml để mở ngay!`,
   };
 }

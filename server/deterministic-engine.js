@@ -7,6 +7,8 @@
  * - Xuất file CSV chuẩn UTF-8 BOM cho Excel tiếng Việt
  */
 
+import { evaluateHybridRbacSync } from './rag/hybrid-rag.js';
+
 /** Đối soát danh sách đơn hàng động */
 export function reconcileOrders(orders = []) {
   const checked = orders.map((d) => {
@@ -278,39 +280,9 @@ function buildAdCreativeCards(positiveDrivers = [], totalReviews = 0) {
   ];
 }
 
-/** Kiểm tra phân quyền RBAC trên kho tri thức nội bộ */
+/** Kiểm tra phân quyền RBAC trên kho tri thức nội bộ (sử dụng Hybrid Dense + BM25 + Pre-Filter RBAC) */
 export function evaluateRbacPolicy(prompt, userRole, knowledgeBase = []) {
-  const raw = String(prompt || '').toLowerCase();
-  const role = String(userRole || 'sale').toLowerCase();
-
-  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-  const rawNorm = norm(raw);
-  const matched = knowledgeBase.filter((doc) => {
-    const codePrefix = String(doc.doc_id || '').split(' ')[0].toLowerCase();
-    const idMatch = codePrefix && raw.includes(codePrefix);
-    const kwMatch =
-      Array.isArray(doc.keywords) &&
-      doc.keywords.some((k) => {
-        const kLow = String(k).toLowerCase();
-        return raw.includes(kLow) || rawNorm.includes(norm(kLow));
-      });
-    return idMatch || kwMatch;
-  });
-
-  if (matched.length === 0) {
-    return { status: 'NOT_FOUND', role, allowed: [], blocked: [] };
-  }
-
-  const allowed = matched.filter(
-    (doc) => Array.isArray(doc.allowed_depts) && (doc.allowed_depts.includes('all') || doc.allowed_depts.includes(role))
-  );
-  const blocked = matched.filter((doc) => !allowed.includes(doc));
-
-  if (allowed.length === 0 && blocked.length > 0) {
-    return { status: 'ACCESS_DENIED', role, allowed: [], blocked };
-  }
-
-  return { status: 'OK', role, allowed, blocked };
+  return evaluateHybridRbacSync(prompt, userRole, knowledgeBase);
 }
 
 /** Tạo nội dung CSV UTF-8 BOM chuẩn Excel tiếng Việt theo chế độ */

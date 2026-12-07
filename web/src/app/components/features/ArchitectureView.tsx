@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { CheckCircle2, ExternalLink, Layers, Link2, Lock, RefreshCw, Server, ShieldCheck } from 'lucide-react';
-import type { DatasetSummaryResponse, HealthResponse } from '../../types/studio';
+import { CheckCircle2, Database, ExternalLink, Layers, Link2, Lock, RefreshCw, Server, ShieldCheck } from 'lucide-react';
+import type { DatasetSummaryResponse, HealthResponse, UserRole } from '../../types/studio';
 import { discoverLiveBackendUrl, getApiBaseUrl, setApiBaseUrl } from '../../utils/api-client';
 import { Badge } from '../ui/Badge';
+import { HybridRagPlayground } from './HybridRagPlayground';
 
 interface ArchitectureViewProps {
   health: HealthResponse | null;
   dataset: DatasetSummaryResponse | null;
+  userRole: UserRole;
 }
 
-/** Màn hình trình bày kiến trúc 3 tầng, cấu hình HTTPS Tunnel tự đồng bộ, ma trận bảo mật RBAC & lối tắt n8n */
-export function ArchitectureView({ health, dataset }: ArchitectureViewProps) {
+/** Màn hình trình bày kiến trúc Production v3.0, Storage WAL/Queue, Hybrid Vector RAG & Ma trận RBAC */
+export function ArchitectureView({ health, dataset, userRole }: ArchitectureViewProps) {
   const [tunnelInput, setTunnelInput] = useState(() => getApiBaseUrl());
   const [savedNotice, setSavedNotice] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -148,7 +150,62 @@ export function ArchitectureView({ health, dataset }: ArchitectureViewProps) {
             </p>
           </div>
         </div>
+
+        {/* Trạng thái 4 nâng cấp Production v3.0 */}
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-300">
+                <Database className="h-3.5 w-3.5" />
+                Storage Engine
+              </span>
+              <Badge tone="success">{health?.storage?.journalMode || 'WAL'}</Badge>
+            </div>
+            <p className="mt-1.5 font-mono text-[11px] text-slate-300">{health?.storage?.engine || 'sqlite_wal'}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              PostgreSQL/pgvector: {health?.storage?.postgres?.connected ? 'Connected' : 'Standby (Env)'}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-indigo-300">Job Queue</span>
+              <Badge tone="indigo">C={health?.queue?.concurrency ?? 3}</Badge>
+            </div>
+            <p className="mt-1.5 font-mono text-[11px] text-slate-300">{health?.queue?.backend || 'sqlite_wal_queue'}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Done: {health?.queue?.counts?.completed ?? 0} · Pending: {health?.queue?.counts?.pending ?? 0}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-violet-300">Hybrid Vector RAG</span>
+              <Badge tone="success">{health?.rag?.embeddingDim ?? 384}d</Badge>
+            </div>
+            <p className="mt-1.5 font-mono text-[11px] text-slate-300">{health?.rag?.activeBackend || 'sqlite_wal_hybrid'}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Indexed: {health?.rag?.indexedDocs ?? 0}/{health?.rag?.totalDocs ?? 0} docs · FTS5: {health?.rag?.fts5Enabled ? 'ON' : 'JS'}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-amber-300">SSO & Connectors</span>
+              <Badge tone="indigo">{health?.connectorsCount ?? 9} Kênh</Badge>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-300">
+              Google OAuth2 · Lark SSO · Multi-Admin JWT
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Gmail OAuth2: {health?.gmailOAuthConfigured ? 'LIVE' : 'Standby'} · Users: {health?.storage?.counts?.users ?? 5}
+            </p>
+          </div>
+        </div>
       </section>
+
+      {/* Trình kiểm thử Hybrid Vector RAG trực tiếp */}
+      <HybridRagPlayground userRole={userRole} />
 
       {/* Ma trận Phân quyền Kho Tri thức RBAC */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/75 p-5">

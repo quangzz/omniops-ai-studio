@@ -13,6 +13,7 @@ import {
   reconcileOrders,
 } from './deterministic-engine.js';
 import { REPORTS_DIR } from './data-store.js';
+import { buildAiInventorySnapshot } from './erp/erp-order-sync.js';
 
 const N8N_BASE_URL = process.env.N8N_BASE_URL || 'http://127.0.0.1:5678';
 const N8N_STUDIO_WEBHOOK = `${N8N_BASE_URL}/webhook/multi-agent-studio`;
@@ -154,6 +155,17 @@ function buildResilientFallbackResult({ jobId, mode, userRole, prompt, dataset, 
 
     const errOrders = recOrders.items.filter((o) => o.can_xu_ly);
     const urgentTasks = evalTasks.items.filter((t) => t.can_nhac);
+    const erpSnap = buildAiInventorySnapshot(userRole);
+    const lowStockSection =
+      erpSnap.canh_bao_sap_het_hang.length > 0
+        ? [
+            ``,
+            `### 📦 4. Cảnh báo Tồn kho ERP & Năng lực Lắp Combo (BOM DM-SKU-03)`,
+            `- **SKU dưới định mức tồn tối thiểu (${erpSnap.canh_bao_sap_het_hang.length} mã):** ${erpSnap.canh_bao_sap_het_hang.map((x) => `**${x.sku}** (còn ${x.sellableAvailable}/${x.minStockLevel} · gợi ý đặt ${x.suggestedReorderQty})`).join('; ')}.`,
+            `- **Năng lực đóng bán Combo ngay:** ${erpSnap.nang_luc_lap_combo_bom.map((c) => `**${c.combo_sku}** = **${c.so_bo_co_the_ban_ngay} bộ**`).join(' · ')}.`,
+            `- **Đơn hoàn chờ nhập kho ERP:** **${erpSnap.don_hoan_cho_nhap_kho_24h.length} đơn** (SLA 24h theo QT-KHO-01).`,
+          ]
+        : [];
 
     reportLines = [
       `### 📊 1. Tóm tắt nhanh cho Ban Giám đốc`,
@@ -175,8 +187,9 @@ function buildResilientFallbackResult({ jobId, mode, userRole, prompt, dataset, 
       `| Mã việc | Phòng ban | Phụ trách | Nội dung | Tình trạng |`,
       `| :--- | :--- | :--- | :--- | :--- |`,
       ...urgentTasks.map((t) => `| **${t.task_id}** | ${t.phong_ban} | ${t.nguoi_phu_trach} | ${t.ten_viec} | ${t.tinh_trang_han} |`),
+      ...lowStockSection,
       ``,
-      `### 💬 4. Mẫu tin nhắn cảnh báo gửi nhanh lên Lark`,
+      `### 💬 5. Mẫu tin nhắn cảnh báo gửi nhanh lên Lark`,
       `> **[CẢNH BÁO TỰ ĐỘNG — OMNIOPS]** Phát hiện **${recOrders.summary.errorOrders} đơn lỗi** (lệch ví ${recOrders.summary.totalDiffVnd.toLocaleString('vi-VN')} đ) và **${evalTasks.summary.urgentTasks} đầu việc quá hạn/đến hạn**. Đề nghị Kế toán & Kho xử lý đúng hạn 24h–48h theo QT-KHO-01 / QT-KT-02!`,
       ``,
       `> ⚙️ *Chế độ Fallback an toàn kích hoạt do Cloud LLM tạm quá tải (${reason}). Số liệu đối soát bằng Code vẫn chính xác 100%.*`,

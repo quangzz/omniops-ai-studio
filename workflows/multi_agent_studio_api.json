@@ -88,7 +88,7 @@
     {
       "parameters": {
         "operation": "write",
-        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+        "fileName": "E:/omniops-ai-studio/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
         "dataPropertyName": "data",
         "options": {}
       },
@@ -117,7 +117,7 @@
     {
       "parameters": {
         "operation": "write",
-        "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
+        "fileName": "E:/omniops-ai-studio/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
         "dataPropertyName": "data",
         "options": {}
       },
@@ -196,7 +196,7 @@
         "hasOutputParser": false,
         "needsFallback": true,
         "options": {
-          "systemMessage": "Bạn là Data_Ops_Agent. BẮT BUỘC gọi công cụ Code (`doi_soat_don_hang_code` và/hoặc `kiem_tra_tien_do_5_phong`) để tính toán chính xác 100%, không tự tính nhẩm. Trả kết quả chi tiết mã đơn, số tiền lệch (VNĐ), tên người phụ trách cho Manager_Agent.",
+          "systemMessage": "Bạn là Data_Ops_Agent. BẮT BUỘC gọi công cụ Code (`doi_soat_don_hang_code`, `kiem_tra_tien_do_5_phong`, và `kiem_tra_ton_kho_bom_code` khi cần tồn kho thực tế/SKU sắp hết/năng lực lắp Combo BOM) để tính toán chính xác 100%, không tự tính nhẩm. Trả kết quả chi tiết mã đơn, mã SKU, số tiền lệch (VNĐ), tên người phụ trách cho Manager_Agent.",
           "maxIterations": 5
         }
       },
@@ -318,7 +318,7 @@
       "parameters": {
         "description": "Tra cứu kho quy định nội bộ, Brand Safety quảng cáo AI và tài liệu mật với kiểm soát phân quyền RBAC/ACL cưỡng chế từ hệ thống.",
         "language": "javaScript",
-        "jsCode": "// Tra cứu tri thức nội bộ có kiểm soát phân quyền RBAC/ACL cưỡng chế từ context xác thực\ntry {\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] START query =', query);\n  let kb = [];\n  let enforcedRole = null;\n\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (ctx.userRole) enforcedRole = String(ctx.userRole).toLowerCase();\n    if (Array.isArray(ctx.knowledgeBase) && ctx.knowledgeBase.length > 0) kb = ctx.knowledgeBase;\n  } catch (e) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] fallback fetch KB from gateway');\n  }\n\n  if (kb.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.knowledgeBase)) kb = apiRes.knowledgeBase;\n      if (!enforcedRole && apiRes && apiRes.activeRole) enforcedRole = String(apiRes.activeRole).toLowerCase();\n    } catch (e2) {}\n  }\n\n  const raw = String(query || '').toLowerCase();\n  // Ưu tiên tuyệt đối vai trò đã xác thực từ hệ thống (chống user dùng prompt injection giả danh BGĐ)\n  let userDept = enforcedRole || 'sale';\n  if (!enforcedRole) {\n    if (raw.includes('bgd') || raw.includes('giam doc') || raw.includes('giám đốc')) userDept = 'bgd';\n    else if (raw.includes('ke_toan') || raw.includes('ke toan') || raw.includes('kế toán')) userDept = 'ke_toan';\n    else if (raw.includes('product') || raw.includes('growth')) userDept = 'product_growth';\n    else if (raw.includes('marketing') || raw.includes('mkt')) userDept = 'marketing';\n    else if (raw.includes('kho')) userDept = 'kho';\n    else if (raw.includes('sale')) userDept = 'sale';\n  }\n\n  // Chuẩn hóa không dấu để khớp mềm hơn các câu hỏi tự nhiên tiếng Việt\n  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/đ/g, 'd');\n  const rawNorm = norm(raw);\n\n  const matchedAll = kb.filter(doc => {\n    const codePrefix = String(doc.doc_id || '').split(' ')[0].toLowerCase();\n    const idMatch = codePrefix && raw.includes(codePrefix);\n    const kwMatch = Array.isArray(doc.keywords) && doc.keywords.some(k => {\n      const kLow = String(k).toLowerCase();\n      return raw.includes(kLow) || rawNorm.includes(norm(kLow));\n    });\n    return idMatch || kwMatch;\n  });\n\n  if (matchedAll.length === 0) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] NOT_FOUND role=', userDept);\n    return JSON.stringify({\n      status: 'NOT_FOUND',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT',\n      message: 'Không tìm thấy quy định khớp trong kho tri thức nội bộ đã duyệt.',\n      results: []\n    }, null, 2);\n  }\n\n  const allowed = matchedAll.filter(doc =>\n    Array.isArray(doc.allowed_depts) && (doc.allowed_depts.includes('all') || doc.allowed_depts.includes(userDept))\n  );\n\n  if (allowed.length === 0) {\n    const blockedIds = matchedAll.map(d => d.doc_id).join(', ');\n    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] ACCESS_DENIED role=', userDept, 'docs=', blockedIds);\n    return JSON.stringify({\n      status: 'ACCESS_DENIED',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT',\n      blocked_documents: blockedIds,\n      message: `TỪ CHỐI TRUY CẬP (RBAC BLOCKED): Tài liệu [${blockedIds}] thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan]. Vai trò hiện tại [${userDept}] không có quyền xem — yêu cầu bị chặn tự động ở tầng Code Tool.`,\n      results: []\n    }, null, 2);\n  }\n\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] OK role=', userDept, 'matched=', allowed.length);\n  return JSON.stringify({\n    status: 'OK',\n    enforced_role: userDept,\n    rbac_enforced_by: 'SERVER_CONTEXT',\n    results: allowed.map(d => ({ doc_id: d.doc_id, category: d.category, title: d.title, content: d.content }))\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][tra_cuu_quy_dinh_noi_bo]', err.message || err);\n  throw err;\n}"
+        "jsCode": "// Tra cứu tri thức nội bộ qua Hybrid Vector RAG (Qdrant / pgvector / SQLite WAL + Pre-Filter RBAC)\ntry {\n  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] START query =', query);\n  let kb = [];\n  let enforcedRole = null;\n\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (ctx.userRole) enforcedRole = String(ctx.userRole).toLowerCase();\n    if (Array.isArray(ctx.knowledgeBase) && ctx.knowledgeBase.length > 0) kb = ctx.knowledgeBase;\n  } catch (e) {\n    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] fallback fetch context from gateway');\n  }\n\n  const userDept = enforcedRole || 'sale';\n\n  // Ưu tiên 1: Gọi Hybrid Vector RAG Engine trên API Gateway (Dense + BM25 + RRF + Pre-Filter RBAC)\n  try {\n    const ragRes = await this.helpers.httpRequest({\n      method: 'POST',\n      url: 'http://127.0.0.1:3001/api/internal/rag/search',\n      body: { query: String(query || ''), userRole: userDept, topK: 5 },\n      json: true,\n      timeout: 4000,\n    });\n    if (ragRes && ragRes.status) {\n      console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] HYBRID_RAG_OK backend=', ragRes.vectorBackend, 'status=', ragRes.status);\n      return JSON.stringify({\n        status: ragRes.status,\n        enforced_role: ragRes.enforced_role || userDept,\n        rbac_enforced_by: ragRes.rbac_enforced_by || 'SERVER_PREFILTER_HYBRID_RAG',\n        vector_backend: ragRes.vectorBackend,\n        latency_ms: ragRes.latencyMs,\n        blocked_documents: ragRes.blocked_documents || undefined,\n        message: ragRes.message || undefined,\n        results: (ragRes.results || []).map(d => ({\n          doc_id: d.doc_id,\n          category: d.category,\n          title: d.title,\n          dense_score: d.denseScore,\n          bm25_score: d.bm25Score,\n          rrf_score: d.rrfScore,\n          content: d.content,\n        })),\n      }, null, 2);\n    }\n  } catch (ragErr) {\n    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] Hybrid RAG API unavailable, fallback local RBAC:', ragErr.message);\n  }\n\n  // Fallback nội bộ nếu gọi API Gateway thất bại\n  if (kb.length === 0) {\n    try {\n      const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });\n      if (apiRes && Array.isArray(apiRes.knowledgeBase)) kb = apiRes.knowledgeBase;\n    } catch (e2) {}\n  }\n\n  const raw = String(query || '').toLowerCase();\n  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/đ/g, 'd');\n  const rawNorm = norm(raw);\n\n  const matchedAll = kb.filter(doc => {\n    const codePrefix = String(doc.doc_id || '').split(' ')[0].toLowerCase();\n    const idMatch = codePrefix && raw.includes(codePrefix);\n    const kwMatch = Array.isArray(doc.keywords) && doc.keywords.some(k => {\n      const kLow = String(k).toLowerCase();\n      return raw.includes(kLow) || rawNorm.includes(norm(kLow));\n    });\n    return idMatch || kwMatch;\n  });\n\n  if (matchedAll.length === 0) {\n    return JSON.stringify({\n      status: 'NOT_FOUND',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',\n      message: 'Không tìm thấy quy định khớp trong kho tri thức nội bộ đã duyệt.',\n      results: []\n    }, null, 2);\n  }\n\n  const allowed = matchedAll.filter(doc =>\n    Array.isArray(doc.allowed_depts) && (doc.allowed_depts.includes('all') || doc.allowed_depts.includes(userDept))\n  );\n\n  if (allowed.length === 0) {\n    const blockedIds = matchedAll.map(d => d.doc_id).join(', ');\n    return JSON.stringify({\n      status: 'ACCESS_DENIED',\n      enforced_role: userDept,\n      rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',\n      blocked_documents: blockedIds,\n      message: `TỪ CHỐI TRUY CẬP (RBAC BLOCKED): Tài liệu [${blockedIds}] thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan]. Vai trò hiện tại [${userDept}] không có quyền xem.`,\n      results: []\n    }, null, 2);\n  }\n\n  return JSON.stringify({\n    status: 'OK',\n    enforced_role: userDept,\n    rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',\n    results: allowed.map(d => ({ doc_id: d.doc_id, category: d.category, title: d.title, content: d.content }))\n  }, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][tra_cuu_quy_dinh_noi_bo]', err.message || err);\n  throw err;\n}"
       },
       "id": "tool-rag-policy-studio",
       "name": "tra_cuu_quy_dinh_noi_bo",
@@ -326,6 +326,21 @@
       "typeVersion": 1.3,
       "position": [
         1100,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Truy vấn tồn kho thực tế trong ERP (SQLite WAL): danh sách Master SKU sắp hết hàng, năng lực lắp Combo theo BOM DM-SKU-03 và đơn hoàn chờ nhập kho 24h (ẩn giá vốn theo RBAC MAT-KT-99).",
+        "language": "javaScript",
+        "jsCode": "// Truy vấn dữ liệu Tồn kho ERP thời gian thực & năng lực tách BOM Combo (tuân thủ Field-Level RBAC MAT-KT-99)\ntry {\n  console.log('[DEBUG][kiem_tra_ton_kho_bom_code] START query =', query);\n  let userRole = 'sale';\n  try {\n    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;\n    if (ctx.userRole) userRole = String(ctx.userRole).toLowerCase();\n  } catch (e) {}\n\n  const snap = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `http://127.0.0.1:3001/api/internal/erp/inventory-snapshot?role=${encodeURIComponent(userRole)}`,\n    json: true,\n    timeout: 4000,\n  });\n  console.log('[DEBUG][kiem_tra_ton_kho_bom_code] DONE role=', userRole, 'lowStock=', snap?.canh_bao_sap_het_hang?.length || 0);\n  return JSON.stringify(snap, null, 2);\n} catch (err) {\n  console.error('[DEBUG][ERROR][kiem_tra_ton_kho_bom_code]', err.message || err);\n  return JSON.stringify({ ok: false, error: 'Không thể kết nối ERP Inventory Snapshot: ' + (err.message || err) });\n}"
+      },
+      "id": "tool-erp-inventory-studio",
+      "name": "kiem_tra_ton_kho_bom_code",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        140,
         740
       ]
     }
@@ -526,6 +541,17 @@
       ]
     },
     "kiem_tra_tien_do_5_phong": {
+      "ai_tool": [
+        [
+          {
+            "node": "Data_Ops_Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "kiem_tra_ton_kho_bom_code": {
       "ai_tool": [
         [
           {

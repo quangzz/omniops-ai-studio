@@ -187,7 +187,11 @@ export function EmailReportModal({ isOpen, onClose, jobId, mode, onSentSuccess }
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/35 p-3.5 text-xs text-emerald-100">
               <div className="flex items-center gap-2 font-semibold text-emerald-300">
                 <CheckCircle2 className="h-4 w-4" />
-                {result.deliveryMode === 'REAL_SMTP' ? 'Đã gửi Email SMTP thành công!' : 'Đã đóng gói Email đính kèm CSV sẵn sàng!'}
+                {result.deliveryMode === 'GMAIL_OAUTH2'
+                  ? 'Đã gửi Email qua Gmail OAuth2 REST API thành công!'
+                  : result.deliveryMode === 'REAL_SMTP'
+                    ? 'Đã gửi Email SMTP thành công!'
+                    : 'Đã đóng gói Email đính kèm CSV sẵn sàng!'}
               </div>
               <p className="mt-1 leading-relaxed text-emerald-100/90">{result.message}</p>
               {result.emlDownloadUrl && (

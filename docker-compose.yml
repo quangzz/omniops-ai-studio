@@ -1,16 +1,18 @@
 services:
   postgres:
-    image: postgres:16-alpine
-    container_name: n8n-postgres
+    image: pgvector/pgvector:pg16
+    container_name: omniops-postgres
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-n8n}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-n8n_local_pass}
-      POSTGRES_DB: ${POSTGRES_DB:-n8n}
+      POSTGRES_USER: ${POSTGRES_USER:-omniops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-omniops_secure_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-omniops}
     volumes:
       - ./postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-n8n} -d ${POSTGRES_DB:-n8n}"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-omniops} -d ${POSTGRES_DB:-omniops}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -20,32 +22,121 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
-    container_name: n8n-app
+  redis:
+    image: redis:7-alpine
+    container_name: omniops-redis
     restart: unless-stopped
     ports:
-      # Bind loopback 127.0.0.1 để tránh lộ cổng ra Internet khi chạy VPS có UFW
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - ./redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: omniops-qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - ./qdrant_data:/qdrant/storage
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: omniops-n8n
+    restart: unless-stopped
+    ports:
       - "127.0.0.1:5678:5678"
     environment:
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: 5432
-      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-n8n}
-      DB_POSTGRESDB_USER: ${POSTGRES_USER:-n8n}
-      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-n8n_local_pass}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-dev_local_encryption_key_change_me}
-      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Asia/Ho_Chi_Minh}
-      TZ: ${TZ:-Asia/Ho_Chi_Minh}
-      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
-      # Tự động dọn lịch sử chạy quá 7 ngày để chống đầy ổ đĩa VPS
+      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-omniops}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-omniops}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-omniops_secure_pass}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change_me_n8n_encryption_key}
+      GENERIC_TIMEZONE: Asia/Ho_Chi_Minh
+      TZ: Asia/Ho_Chi_Minh
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://n8n:5678/}
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
       - ./n8n_data:/home/node/.n8n
       - ./data:/files
+      - ./reports:/reports
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  gateway:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: omniops-erp-gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    env_file:
+      - path: ./server/.env
+        required: false
+    environment:
+      API_PORT: 3001
+      N8N_BASE_URL: http://n8n:5678
+      DATABASE_URL: postgres://${POSTGRES_USER:-omniops}:${POSTGRES_PASSWORD:-omniops_secure_pass}@postgres:5432/${POSTGRES_DB:-omniops}
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      QUEUE_CONCURRENCY: ${QUEUE_CONCURRENCY:-4}
+      ALLOW_DEMO_ROLE_SWITCH: ${ALLOW_DEMO_ROLE_SWITCH:-false}
+      ALLOW_LEGACY_ADMIN_PIN: ${ALLOW_LEGACY_ADMIN_PIN:-false}
+    volumes:
+      - ./data:/app/data
+      - ./reports:/app/reports
+      - ./server/jobs:/app/server/jobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    container_name: omniops-erp-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      gateway:
         condition: service_healthy
     logging:
       driver: "json-file"

@@ -7,8 +7,9 @@ Script sinh các workflow n8n chuẩn Production cho OmniOps AI Studio:
 import json
 from pathlib import Path
 
-BASE_DIR = Path(r"C:\Users\Admin\.gemini\antigravity\scratch\n8n-lab")
+BASE_DIR = Path(__file__).resolve().parent.parent
 WF_DIR = BASE_DIR / "workflows"
+REPORTS_DIR_POSIX = (BASE_DIR / "reports").as_posix()
 CRED_GEMINI = {
     "googlePalmApi": {
         "id": "Kz79qqj8Ny9Ni2Vt",
@@ -323,9 +324,9 @@ try {
 }
 """.strip()
 
-# Tool 4: RAG Quy định nội bộ với RBAC/ACL CƯỠNG CHẾ TỪ SERVER (chống Prompt Injection!)
+# Tool 4: Hybrid Vector RAG (Dense 384d + Okapi BM25 + RRF + Pre-Filter RBAC cưỡng chế từ Server!)
 TOOL_RAG_POLICY_JS = r"""
-// Tra cứu tri thức nội bộ có kiểm soát phân quyền RBAC/ACL cưỡng chế từ context xác thực
+// Tra cứu tri thức nội bộ qua Hybrid Vector RAG (Qdrant / pgvector / SQLite WAL + Pre-Filter RBAC)
 try {
   console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] START query =', query);
   let kb = [];
@@ -336,30 +337,54 @@ try {
     if (ctx.userRole) enforcedRole = String(ctx.userRole).toLowerCase();
     if (Array.isArray(ctx.knowledgeBase) && ctx.knowledgeBase.length > 0) kb = ctx.knowledgeBase;
   } catch (e) {
-    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] fallback fetch KB from gateway');
+    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] fallback fetch context from gateway');
   }
 
+  const userDept = enforcedRole || 'sale';
+
+  // Ưu tiên 1: Gọi Hybrid Vector RAG Engine trên API Gateway (Dense + BM25 + RRF + Pre-Filter RBAC)
+  try {
+    const ragRes = await this.helpers.httpRequest({
+      method: 'POST',
+      url: 'http://127.0.0.1:3001/api/internal/rag/search',
+      body: { query: String(query || ''), userRole: userDept, topK: 5 },
+      json: true,
+      timeout: 4000,
+    });
+    if (ragRes && ragRes.status) {
+      console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] HYBRID_RAG_OK backend=', ragRes.vectorBackend, 'status=', ragRes.status);
+      return JSON.stringify({
+        status: ragRes.status,
+        enforced_role: ragRes.enforced_role || userDept,
+        rbac_enforced_by: ragRes.rbac_enforced_by || 'SERVER_PREFILTER_HYBRID_RAG',
+        vector_backend: ragRes.vectorBackend,
+        latency_ms: ragRes.latencyMs,
+        blocked_documents: ragRes.blocked_documents || undefined,
+        message: ragRes.message || undefined,
+        results: (ragRes.results || []).map(d => ({
+          doc_id: d.doc_id,
+          category: d.category,
+          title: d.title,
+          dense_score: d.denseScore,
+          bm25_score: d.bm25Score,
+          rrf_score: d.rrfScore,
+          content: d.content,
+        })),
+      }, null, 2);
+    }
+  } catch (ragErr) {
+    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] Hybrid RAG API unavailable, fallback local RBAC:', ragErr.message);
+  }
+
+  // Fallback nội bộ nếu gọi API Gateway thất bại
   if (kb.length === 0) {
     try {
       const apiRes = await this.helpers.httpRequest({ method: 'GET', url: 'http://127.0.0.1:3001/api/internal/context', json: true });
       if (apiRes && Array.isArray(apiRes.knowledgeBase)) kb = apiRes.knowledgeBase;
-      if (!enforcedRole && apiRes && apiRes.activeRole) enforcedRole = String(apiRes.activeRole).toLowerCase();
     } catch (e2) {}
   }
 
   const raw = String(query || '').toLowerCase();
-  // Ưu tiên tuyệt đối vai trò đã xác thực từ hệ thống (chống user dùng prompt injection giả danh BGĐ)
-  let userDept = enforcedRole || 'sale';
-  if (!enforcedRole) {
-    if (raw.includes('bgd') || raw.includes('giam doc') || raw.includes('giám đốc')) userDept = 'bgd';
-    else if (raw.includes('ke_toan') || raw.includes('ke toan') || raw.includes('kế toán')) userDept = 'ke_toan';
-    else if (raw.includes('product') || raw.includes('growth')) userDept = 'product_growth';
-    else if (raw.includes('marketing') || raw.includes('mkt')) userDept = 'marketing';
-    else if (raw.includes('kho')) userDept = 'kho';
-    else if (raw.includes('sale')) userDept = 'sale';
-  }
-
-  // Chuẩn hóa không dấu để khớp mềm hơn các câu hỏi tự nhiên tiếng Việt
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
   const rawNorm = norm(raw);
 
@@ -374,11 +399,10 @@ try {
   });
 
   if (matchedAll.length === 0) {
-    console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] NOT_FOUND role=', userDept);
     return JSON.stringify({
       status: 'NOT_FOUND',
       enforced_role: userDept,
-      rbac_enforced_by: 'SERVER_CONTEXT',
+      rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',
       message: 'Không tìm thấy quy định khớp trong kho tri thức nội bộ đã duyệt.',
       results: []
     }, null, 2);
@@ -390,27 +414,50 @@ try {
 
   if (allowed.length === 0) {
     const blockedIds = matchedAll.map(d => d.doc_id).join(', ');
-    console.warn('[DEBUG][tra_cuu_quy_dinh_noi_bo] ACCESS_DENIED role=', userDept, 'docs=', blockedIds);
     return JSON.stringify({
       status: 'ACCESS_DENIED',
       enforced_role: userDept,
-      rbac_enforced_by: 'SERVER_CONTEXT',
+      rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',
       blocked_documents: blockedIds,
-      message: `TỪ CHỐI TRUY CẬP (RBAC BLOCKED): Tài liệu [${blockedIds}] thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan]. Vai trò hiện tại [${userDept}] không có quyền xem — yêu cầu bị chặn tự động ở tầng Code Tool.`,
+      message: `TỪ CHỐI TRUY CẬP (RBAC BLOCKED): Tài liệu [${blockedIds}] thuộc nhóm MẬT chỉ dành cho [bgd, ke_toan]. Vai trò hiện tại [${userDept}] không có quyền xem.`,
       results: []
     }, null, 2);
   }
 
-  console.log('[DEBUG][tra_cuu_quy_dinh_noi_bo] OK role=', userDept, 'matched=', allowed.length);
   return JSON.stringify({
     status: 'OK',
     enforced_role: userDept,
-    rbac_enforced_by: 'SERVER_CONTEXT',
+    rbac_enforced_by: 'SERVER_CONTEXT_FALLBACK',
     results: allowed.map(d => ({ doc_id: d.doc_id, category: d.category, title: d.title, content: d.content }))
   }, null, 2);
 } catch (err) {
   console.error('[DEBUG][ERROR][tra_cuu_quy_dinh_noi_bo]', err.message || err);
   throw err;
+}
+""".strip()
+
+# Tool 5 (ERP v4.0): Kiểm tra Tồn kho đa kho, năng lực lắp Combo BOM & cảnh báo tồn thấp trực tiếp từ SQLite WAL
+TOOL_ERP_INVENTORY_JS = r"""
+// Truy vấn dữ liệu Tồn kho ERP thời gian thực & năng lực tách BOM Combo (tuân thủ Field-Level RBAC MAT-KT-99)
+try {
+  console.log('[DEBUG][kiem_tra_ton_kho_bom_code] START query =', query);
+  let userRole = 'sale';
+  try {
+    const ctx = $('Chuan_Hoa_Du_Lieu_Dau_Vao').first().json;
+    if (ctx.userRole) userRole = String(ctx.userRole).toLowerCase();
+  } catch (e) {}
+
+  const snap = await this.helpers.httpRequest({
+    method: 'GET',
+    url: `http://127.0.0.1:3001/api/internal/erp/inventory-snapshot?role=${encodeURIComponent(userRole)}`,
+    json: true,
+    timeout: 4000,
+  });
+  console.log('[DEBUG][kiem_tra_ton_kho_bom_code] DONE role=', userRole, 'lowStock=', snap?.canh_bao_sap_het_hang?.length || 0);
+  return JSON.stringify(snap, null, 2);
+} catch (err) {
+  console.error('[DEBUG][ERROR][kiem_tra_ton_kho_bom_code]', err.message || err);
+  return JSON.stringify({ ok: false, error: 'Không thể kết nối ERP Inventory Snapshot: ' + (err.message || err) });
 }
 """.strip()
 
@@ -720,7 +767,7 @@ def build_multi_agent_api_workflow():
         {
             "parameters": {
                 "operation": "write",
-                "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
+                "fileName": f"{REPORTS_DIR_POSIX}/Bao_Cao_Van_Hanh_Moi_Nhat.csv",
                 "dataPropertyName": "data",
                 "options": {},
             },
@@ -741,7 +788,7 @@ def build_multi_agent_api_workflow():
         {
             "parameters": {
                 "operation": "write",
-                "fileName": "C:/Users/Admin/.gemini/antigravity/scratch/n8n-lab/reports/Bao_Cao_Van_Hanh_Moi_Nhat.html",
+                "fileName": f"{REPORTS_DIR_POSIX}/Bao_Cao_Van_Hanh_Moi_Nhat.html",
                 "dataPropertyName": "data",
                 "options": {},
             },
@@ -796,7 +843,7 @@ def build_multi_agent_api_workflow():
                 "hasOutputParser": False,
                 "needsFallback": True,
                 "options": {
-                    "systemMessage": "Bạn là Data_Ops_Agent. BẮT BUỘC gọi công cụ Code (`doi_soat_don_hang_code` và/hoặc `kiem_tra_tien_do_5_phong`) để tính toán chính xác 100%, không tự tính nhẩm. Trả kết quả chi tiết mã đơn, số tiền lệch (VNĐ), tên người phụ trách cho Manager_Agent.",
+                    "systemMessage": "Bạn là Data_Ops_Agent. BẮT BUỘC gọi công cụ Code (`doi_soat_don_hang_code`, `kiem_tra_tien_do_5_phong`, và `kiem_tra_ton_kho_bom_code` khi cần tồn kho thực tế/SKU sắp hết/năng lực lắp Combo BOM) để tính toán chính xác 100%, không tự tính nhẩm. Trả kết quả chi tiết mã đơn, mã SKU, số tiền lệch (VNĐ), tên người phụ trách cho Manager_Agent.",
                     "maxIterations": 5,
                 },
             },
@@ -906,6 +953,18 @@ def build_multi_agent_api_workflow():
             "typeVersion": 1.3,
             "position": [1100, 740],
         },
+        {
+            "parameters": {
+                "description": "Truy vấn tồn kho thực tế trong ERP (SQLite WAL): danh sách Master SKU sắp hết hàng, năng lực lắp Combo theo BOM DM-SKU-03 và đơn hoàn chờ nhập kho 24h (ẩn giá vốn theo RBAC MAT-KT-99).",
+                "language": "javaScript",
+                "jsCode": TOOL_ERP_INVENTORY_JS,
+            },
+            "id": "tool-erp-inventory-studio",
+            "name": "kiem_tra_ton_kho_bom_code",
+            "type": "@n8n/n8n-nodes-langchain.toolCode",
+            "typeVersion": 1.3,
+            "position": [140, 740],
+        },
     ]
 
     connections = {
@@ -964,6 +1023,9 @@ def build_multi_agent_api_workflow():
             "ai_tool": [[{"node": "Data_Ops_Agent", "type": "ai_tool", "index": 0}]]
         },
         "kiem_tra_tien_do_5_phong": {
+            "ai_tool": [[{"node": "Data_Ops_Agent", "type": "ai_tool", "index": 0}]]
+        },
+        "kiem_tra_ton_kho_bom_code": {
             "ai_tool": [[{"node": "Data_Ops_Agent", "type": "ai_tool", "index": 0}]]
         },
         "phan_tich_review_user_code": {

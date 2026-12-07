@@ -1,22 +1,22 @@
 /**
- * Quản lý cấu hình hệ thống có thể chỉnh sửa trực tiếp từ trang /admin:
+ * Quản lý cấu hình hệ thống lưu trực tiếp trên SQLite WAL (`admin_config`, `knowledge_docs`, `dataset_state`):
  * - Danh sách Kịch bản Demo 1-Click (scenarios)
  * - Thiết lập chung của Studio (tiêu đề, chế độ mặc định, timeout, chỉ thị bổ sung cho Manager_Agent)
- * - Chỉnh sửa trực tiếp Kho Tri thức RBAC (data/knowledge_base.json) & Đầu việc 5 phòng ban
+ * - Chỉnh sửa Kho Tri thức RBAC (tự động đồng bộ sang Hybrid Vector Index & FTS5) & Đầu việc 5 phòng ban
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR, getActiveDataset } from './data-store.js';
+import { DATA_DIR, getActiveDataset, saveActiveDataset } from './data-store.js';
+import { getDb, withTransaction } from './storage/db.js';
 
-const ADMIN_CONFIG_PATH = path.join(DATA_DIR, 'admin_config.json');
-const KNOWLEDGE_BASE_PATH = path.join(DATA_DIR, 'knowledge_base.json');
-const ACTIVE_STATE_PATH = path.join(DATA_DIR, 'active_dataset_state.json');
+const LEGACY_ADMIN_CONFIG_PATH = path.join(DATA_DIR, 'admin_config.json');
+const KNOWLEDGE_JSON_PATH = path.join(DATA_DIR, 'knowledge_base.json');
 
 export const DEFAULT_ADMIN_CONFIG = {
   settings: {
     studioTitle: 'OmniOps AI Studio',
-    studioSubtitle: 'Multi-Agent & Growth Engine',
+    studioSubtitle: 'Multi-Agent & Growth Engine v3.0',
     defaultExecutionMode: 'fast',
     n8nTimeoutSec: 90,
     customSystemDirectives:
@@ -59,26 +59,69 @@ export const DEFAULT_ADMIN_CONFIG = {
       prompt:
         'Tra cứu tài liệu mật MAT-KT-99 về giá vốn nhập xưởng, biên lợi nhuận và ngân sách UA quý IV, kèm quy chuẩn Brand Safety ADS-SAFE-01.',
     },
+    {
+      id: 'erp-wms-bom',
+      title: 'Kiểm tra Tồn kho ERP, Tách BOM & Cảnh báo Hết hàng',
+      tag: 'Kịch bản #5 · ERP WMS/BOM',
+      mode: 'ops',
+      recommendedRole: 'bgd',
+      prompt:
+        'Kiểm tra tồn kho thực tế trong ERP hiện tại: liệt kê các Master SKU sắp hết hàng cần đặt nhập, tính số lượng tối đa có thể đóng bán cho các mã Combo (CNC-COMBO-A, AP-COMBO-X) theo định mức BOM DM-SKU-03 và danh sách đơn hoàn chờ nhập kho trong 24h.',
+    },
   ],
 };
 
-/** Đọc cấu hình Admin hiện tại (tự khởi tạo nếu chưa có file) */
-export function getAdminConfig() {
-  if (fs.existsSync(ADMIN_CONFIG_PATH)) {
+function readConfigKey(key) {
+  const db = getDb();
+  const row = db.prepare('SELECT value_json, updated_at FROM admin_config WHERE key = ?').get(key);
+  if (!row) return null;
+  try {
+    return { value: JSON.parse(row.value_json), updatedAt: row.updated_at };
+  } catch {
+    return null;
+  }
+}
+
+function writeConfigKey(key, value) {
+  const db = getDb();
+  const updatedAt = new Date().toISOString();
+  db.prepare(
+    `INSERT OR REPLACE INTO admin_config (key, value_json, updated_at)
+     VALUES (?, ?, ?)`
+  ).run(key, JSON.stringify(value), updatedAt);
+  return updatedAt;
+}
+
+/** Tự động seed cấu hình /admin từ file JSON cũ (nếu có) hoặc DEFAULT_ADMIN_CONFIG */
+function ensureAdminConfigSeeded() {
+  const existing = readConfigKey('studio_config');
+  if (existing) return existing;
+
+  let seed = DEFAULT_ADMIN_CONFIG;
+  if (fs.existsSync(LEGACY_ADMIN_CONFIG_PATH)) {
     try {
-      const saved = JSON.parse(fs.readFileSync(ADMIN_CONFIG_PATH, 'utf8'));
-      return {
-        settings: { ...DEFAULT_ADMIN_CONFIG.settings, ...(saved.settings || {}) },
-        scenarios: Array.isArray(saved.scenarios) ? saved.scenarios : DEFAULT_ADMIN_CONFIG.scenarios,
-        updatedAt: saved.updatedAt || new Date().toISOString(),
+      const legacy = JSON.parse(fs.readFileSync(LEGACY_ADMIN_CONFIG_PATH, 'utf8'));
+      seed = {
+        settings: { ...DEFAULT_ADMIN_CONFIG.settings, ...(legacy.settings || {}) },
+        scenarios: Array.isArray(legacy.scenarios) ? legacy.scenarios : DEFAULT_ADMIN_CONFIG.scenarios,
       };
     } catch {
-      // File lỗi JSON thì khôi phục mặc định
+      seed = DEFAULT_ADMIN_CONFIG;
     }
   }
-  const initial = { ...DEFAULT_ADMIN_CONFIG, updatedAt: new Date().toISOString() };
-  fs.writeFileSync(ADMIN_CONFIG_PATH, JSON.stringify(initial, null, 2), 'utf8');
-  return initial;
+
+  const updatedAt = writeConfigKey('studio_config', seed);
+  return { value: seed, updatedAt };
+}
+
+/** Đọc cấu hình Admin hiện tại từ SQLite WAL */
+export function getAdminConfig() {
+  const { value, updatedAt } = ensureAdminConfigSeeded();
+  return {
+    settings: { ...DEFAULT_ADMIN_CONFIG.settings, ...(value.settings || {}) },
+    scenarios: Array.isArray(value.scenarios) ? value.scenarios : DEFAULT_ADMIN_CONFIG.scenarios,
+    updatedAt,
+  };
 }
 
 /** Lưu cập nhật danh sách kịch bản Demo 1-Click */
@@ -103,38 +146,36 @@ export function saveScenarios(scenarios) {
   });
 
   const current = getAdminConfig();
-  const next = { ...current, scenarios: cleaned, updatedAt: new Date().toISOString() };
-  fs.writeFileSync(ADMIN_CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
-  return next;
+  const payload = { settings: current.settings, scenarios: cleaned };
+  const updatedAt = writeConfigKey('studio_config', payload);
+  return { ...payload, updatedAt };
 }
 
 /** Lưu cấu hình chung của hệ thống */
 export function saveSystemSettings(patch) {
   const current = getAdminConfig();
   const timeoutSec = Math.max(20, Math.min(180, Number(patch?.n8nTimeoutSec || current.settings.n8nTimeoutSec || 90)));
-  const next = {
-    ...current,
-    settings: {
-      studioTitle: String(patch?.studioTitle || current.settings.studioTitle).trim() || 'OmniOps AI Studio',
-      studioSubtitle: String(patch?.studioSubtitle || current.settings.studioSubtitle).trim() || 'Multi-Agent & Growth Engine',
-      defaultExecutionMode: patch?.defaultExecutionMode === 'strict' ? 'strict' : 'fast',
-      n8nTimeoutSec: timeoutSec,
-      customSystemDirectives: String(patch?.customSystemDirectives ?? current.settings.customSystemDirectives).trim(),
-    },
-    updatedAt: new Date().toISOString(),
+  const nextSettings = {
+    studioTitle: String(patch?.studioTitle || current.settings.studioTitle).trim() || 'OmniOps AI Studio',
+    studioSubtitle:
+      String(patch?.studioSubtitle || current.settings.studioSubtitle).trim() || 'Multi-Agent & Growth Engine v3.0',
+    defaultExecutionMode: patch?.defaultExecutionMode === 'strict' ? 'strict' : 'fast',
+    n8nTimeoutSec: timeoutSec,
+    customSystemDirectives: String(patch?.customSystemDirectives ?? current.settings.customSystemDirectives).trim(),
   };
-  fs.writeFileSync(ADMIN_CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
-  return next;
+
+  const payload = { settings: nextSettings, scenarios: current.scenarios };
+  const updatedAt = writeConfigKey('studio_config', payload);
+  return { ...payload, updatedAt };
 }
 
 /** Khôi phục kịch bản và thiết lập hệ thống về mặc định ban đầu */
 export function resetAdminConfig() {
-  const fresh = { ...DEFAULT_ADMIN_CONFIG, updatedAt: new Date().toISOString() };
-  fs.writeFileSync(ADMIN_CONFIG_PATH, JSON.stringify(fresh, null, 2), 'utf8');
-  return fresh;
+  const updatedAt = writeConfigKey('studio_config', DEFAULT_ADMIN_CONFIG);
+  return { ...DEFAULT_ADMIN_CONFIG, updatedAt };
 }
 
-/** Lưu cập nhật Kho Tri thức & Ma trận RBAC (áp dụng tức thì cho RAG_Policy_Agent trên n8n) */
+/** Lưu cập nhật Kho Tri thức & Ma trận RBAC vào SQLite WAL (và backup JSON cho khả năng portability) */
 export function saveKnowledgeBase(docs) {
   if (!Array.isArray(docs) || docs.length === 0) {
     throw new Error('Kho tri thức cần tối thiểu 1 tài liệu.');
@@ -166,11 +207,41 @@ export function saveKnowledgeBase(docs) {
     };
   });
 
-  fs.writeFileSync(KNOWLEDGE_BASE_PATH, JSON.stringify(cleaned, null, 2), 'utf8');
+  const now = new Date().toISOString();
+  withTransaction((tx) => {
+    tx.prepare('DELETE FROM knowledge_docs').run();
+    const stmt = tx.prepare(
+      `INSERT INTO knowledge_docs
+       (doc_id, category, title, allowed_depts_json, keywords_json, content, sort_order, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    cleaned.forEach((doc, idx) => {
+      stmt.run(
+        doc.doc_id,
+        doc.category,
+        doc.title,
+        JSON.stringify(doc.allowed_depts),
+        JSON.stringify(doc.keywords),
+        doc.content,
+        idx,
+        now
+      );
+    });
+  });
+
+  // Đồng bộ file JSON dự phòng (chỉ khi không dùng DB test tạm)
+  if (!process.env.SQLITE_DB_PATH) {
+    try {
+      fs.writeFileSync(KNOWLEDGE_JSON_PATH, JSON.stringify(cleaned, null, 2), 'utf8');
+    } catch {
+      // Không chặn luồng chính nếu đĩa read-only
+    }
+  }
+
   return cleaned;
 }
 
-/** Lưu danh sách đầu việc 5 phòng ban trực tiếp vào dataset sống */
+/** Lưu danh sách đầu việc 5 phòng ban trực tiếp vào dataset sống trong SQLite WAL */
 export function saveActiveTasks(tasks) {
   if (!Array.isArray(tasks)) {
     throw new Error('Danh sách đầu việc không hợp lệ.');
@@ -185,15 +256,9 @@ export function saveActiveTasks(tasks) {
   }));
 
   const current = getActiveDataset();
-  const nextState = {
-    presetName: current.presetName,
-    ordersSource: current.ordersSource,
-    reviewsSource: current.reviewsSource,
-    updatedAt: new Date().toISOString(),
-    orders: current.orders,
+  saveActiveDataset({
+    ...current,
     tasks: cleaned,
-    reviews: current.reviews,
-  };
-  fs.writeFileSync(ACTIVE_STATE_PATH, JSON.stringify(nextState, null, 2), 'utf8');
+  });
   return cleaned;
 }

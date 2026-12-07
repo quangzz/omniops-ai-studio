@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import type {
   AdminConfigResponse,
   AgentRunResult,
+  AuthUser,
   DatasetSummaryResponse,
   ExecutionMode,
   HealthResponse,
@@ -10,29 +11,24 @@ import type {
   StudioMode,
   UserRole,
 } from './types/studio';
-import { apiClient, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
+import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { CommandStudioView } from './components/features/CommandStudioView';
 import { EmailReportModal } from './components/features/EmailReportModal';
+import { AuthLoginModal } from './components/features/AuthLoginModal';
 
-// Áp dụng Code-Splitting (React.lazy) cho các tab nặng biểu đồ & trang /admin
-const DataWorkspaceView = lazy(() =>
-  import('./components/features/DataWorkspaceView').then((m) => ({ default: m.DataWorkspaceView }))
-);
-const GrowthStudioView = lazy(() =>
-  import('./components/features/GrowthStudioView').then((m) => ({ default: m.GrowthStudioView }))
-);
-const AnalyticsJobsView = lazy(() =>
-  import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView }))
-);
-const ArchitectureView = lazy(() =>
-  import('./components/features/ArchitectureView').then((m) => ({ default: m.ArchitectureView }))
-);
-const AdminPanelView = lazy(() =>
-  import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
-);
+// Áp dụng Code-Splitting (React.lazy) cho các tab nặng biểu đồ, Live Connectors & trang /admin
+const DataWorkspaceView = lazy(() => import('./components/features/DataWorkspaceView').then((m) => ({ default: m.DataWorkspaceView })));
+const ErpInventoryView = lazy(() => import('./components/features/erp/ErpInventoryView').then((m) => ({ default: m.ErpInventoryView })));
+const ErpOperationsView = lazy(() => import('./components/features/erp/ErpOperationsView').then((m) => ({ default: m.ErpOperationsView })));
+const ErpFinanceView = lazy(() => import('./components/features/erp/ErpFinanceView').then((m) => ({ default: m.ErpFinanceView })));
+const GrowthStudioView = lazy(() => import('./components/features/GrowthStudioView').then((m) => ({ default: m.GrowthStudioView })));
+const ConnectorsView = lazy(() => import('./components/features/ConnectorsView').then((m) => ({ default: m.ConnectorsView })));
+const AnalyticsJobsView = lazy(() => import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView })));
+const ArchitectureView = lazy(() => import('./components/features/ArchitectureView').then((m) => ({ default: m.ArchitectureView })));
+const AdminPanelView = lazy(() => import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView })));
 
 function TabLoader() {
   return (
@@ -48,13 +44,14 @@ function checkIsAdminPath(): boolean {
   return window.location.pathname.toLowerCase().startsWith('/admin');
 }
 
-/** Thành phần gốc điều phối toàn bộ giao diện OmniOps AI Studio & tuyến đường /admin */
+/** Thành phần gốc điều phối toàn bộ giao diện OmniOps AI Studio v3.0 & tuyến đường /admin */
 export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminPath());
   const [activeTab, setActiveTab] = useState<NavTab>('command');
   const [mode, setMode] = useState<StudioMode>('ops');
   const [executionMode, setExecutionMode] = useState<ExecutionMode>('fast');
   const [userRole, setUserRole] = useState<UserRole>('bgd');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [dataset, setDataset] = useState<DatasetSummaryResponse | null>(null);
   const [adminConfig, setAdminConfig] = useState<AdminConfigResponse | null>(null);
@@ -62,6 +59,7 @@ export function App() {
   const [isRunning, setIsRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
 
   const navigateRoute = useCallback((toAdmin: boolean) => {
     const nextPath = toAdmin ? '/admin' : '/';
@@ -95,17 +93,25 @@ export function App() {
       setErrorMsg('');
     } catch (err) {
       console.error('[DEBUG][App] Lỗi tải trạng thái hệ thống:', err);
-      setErrorMsg('Không kết nối được máy chủ Backend local. Hãy đảm bảo máy chủ ở nhà đang mở và bấm đồng bộ lại ở Tab Kiến trúc.');
+      setErrorMsg('Không kết nối được máy chủ Backend local. Hãy đảm bảo máy chủ đang mở và bấm đồng bộ lại ở Tab Kiến trúc.');
     }
   }, []);
 
   useEffect(() => {
     let active = true;
     async function bootstrap() {
+      consumeSsoHashToken();
       await discoverLiveBackendUrl();
       if (!active) return;
       await loadWorkspaceData();
-      await apiClient.issueRoleSession('bgd').catch(() => {});
+      const me = await apiClient.getCurrentUser().catch(() => null);
+      if (!active) return;
+      if (me?.authenticated && me.user) {
+        setAuthUser(me.user);
+        setUserRole(me.user.role);
+      } else {
+        await apiClient.issueRoleSession('bgd').catch(() => {});
+      }
     }
     void bootstrap();
     return () => {
@@ -113,13 +119,25 @@ export function App() {
     };
   }, [loadWorkspaceData]);
 
+  const handleAuthenticated = useCallback((user: AuthUser) => {
+    setAuthUser(user);
+    setUserRole(user.role);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await apiClient.logout();
+    setAuthUser(null);
+    await apiClient.issueRoleSession('bgd').catch(() => {});
+    setUserRole('bgd');
+  }, []);
+
   const handleRoleChange = useCallback(async (nextRole: UserRole) => {
-    setUserRole(nextRole);
     try {
       await apiClient.issueRoleSession(nextRole);
     } catch (err) {
       console.error('[DEBUG][App] Không thể cấp token phiên RBAC:', err);
     }
+    setUserRole(nextRole);
   }, []);
 
   const handleRunAgent = useCallback(
@@ -170,6 +188,8 @@ export function App() {
           <AdminPanelView
             config={adminConfig}
             dataset={dataset}
+            authUser={authUser}
+            onAuthenticated={handleAuthenticated}
             onExitAdmin={() => {
               navigateRoute(false);
               void loadWorkspaceData();
@@ -199,6 +219,10 @@ export function App() {
             onModeChange={setMode}
             userRole={userRole}
             onRoleChange={(r) => void handleRoleChange(r)}
+            authUser={authUser}
+            demoRoleSwitchEnabled={health?.authProviders?.demoRoleSwitcherEnabled ?? true}
+            onOpenLoginModal={() => setLoginModalOpen(true)}
+            onLogout={() => void handleLogout()}
             onQuickExportCsv={handleQuickExportCsv}
             onOpenEmailModal={() => setEmailModalOpen(true)}
           />
@@ -221,10 +245,10 @@ export function App() {
             )}
 
             <Suspense fallback={<TabLoader />}>
-              {activeTab === 'data' && (
-                <DataWorkspaceView dataset={dataset} onDatasetUpdated={loadWorkspaceData} />
-              )}
-
+              {activeTab === 'erp_inventory' && <ErpInventoryView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'erp_operations' && <ErpOperationsView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'erp_finance' && <ErpFinanceView userRole={userRole} />}
+              {activeTab === 'data' && <DataWorkspaceView dataset={dataset} onDatasetUpdated={loadWorkspaceData} />}
               {activeTab === 'growth' && (
                 <GrowthStudioView
                   dataset={dataset}
@@ -232,10 +256,9 @@ export function App() {
                   onTriggerGrowthAgent={(prompt) => void handleRunAgent(prompt, 'growth', 'product_growth')}
                 />
               )}
-
+              {activeTab === 'connectors' && <ConnectorsView onDatasetUpdated={loadWorkspaceData} />}
               {activeTab === 'analytics' && <AnalyticsJobsView />}
-
-              {activeTab === 'architecture' && <ArchitectureView health={health} dataset={dataset} />}
+              {activeTab === 'architecture' && <ArchitectureView health={health} dataset={dataset} userRole={userRole} />}
             </Suspense>
           </main>
         </div>
@@ -245,6 +268,13 @@ export function App() {
           onClose={() => setEmailModalOpen(false)}
           jobId={lastResult?.jobId}
           mode={mode}
+        />
+
+        <AuthLoginModal
+          isOpen={loginModalOpen}
+          onClose={() => setLoginModalOpen(false)}
+          providers={health?.authProviders || null}
+          onAuthenticated={handleAuthenticated}
         />
       </div>
     </ErrorBoundary>
