@@ -49,15 +49,29 @@ import { createConnectorRouter } from './routes/connector-routes.js';
 import { createErpInventoryRouter } from './routes/erp-inventory-routes.js';
 import { createErpPhase2Router } from './routes/erp-phase2-routes.js';
 import { createErpFinanceRouter } from './routes/erp-finance-routes.js';
+import { createAmisBridgeRouter } from './routes/amis-bridge-routes.js';
+import { initAmisBridgeSchema, startAmisFolderWatcher } from './connectors/amis-noapi-bridge.js';
 
 const PORT = Number(process.env.API_PORT || 3001);
 
 const app = express();
 
-// Cấu hình CORS chuẩn cho Frontend deploy trên Vercel (*.vercel.app) kết nối qua HTTPS Tunnel
+// Cấu hình CORS an toàn cho Vercel Production (*.vercel.app) và môi trường phát triển Local
+const EXTRA_ALLOWED_ORIGINS = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function isAllowedCorsOrigin(origin) {
+  if (!origin) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  return EXTRA_ALLOWED_ORIGINS.includes(origin);
+}
+
 app.use(
   cors({
-    origin: true,
+    origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)),
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
@@ -72,6 +86,31 @@ app.use(
 );
 app.options('*', cors());
 app.use(express.json({ limit: '6mb' }));
+
+// Bộ giới hạn tần suất gọi API theo IP (In-Memory Sliding Window Rate Limiter) chống spam LLM & RPA
+const rateBuckets = new Map();
+app.use('/api', (req, res, next) => {
+  const clientIp = String(req.headers['cf-connecting-ip'] || req.ip || 'local');
+  const isHeavy = req.path === '/run-agent' || req.path === '/amis-bridge/run-rpa-pull';
+  const bucketKey = `${clientIp}:${isHeavy ? 'heavy' : 'std'}`;
+  const maxReqs = isHeavy ? 25 : 240;
+  const now = Date.now();
+  const entry = rateBuckets.get(bucketKey);
+
+  if (!entry || now - entry.windowStart > 60_000) {
+    rateBuckets.set(bucketKey, { windowStart: now, count: 1 });
+    return next();
+  }
+  entry.count += 1;
+  if (entry.count > maxReqs) {
+    return res.status(429).json({
+      ok: false,
+      message: 'Hệ thống đang nhận quá nhiều yêu cầu liên tiếp từ kết nối này. Vui lòng đợi ít giây rồi thử lại.',
+    });
+  }
+  return next();
+});
+
 app.use(attachAuthContext);
 
 // Ghi log nhẹ cho mọi API request để dễ kiểm tra luồng debug
@@ -399,6 +438,56 @@ app.get('/api/email/eml/:fileName', (req, res) => {
   return res.send(fs.readFileSync(emlPath));
 });
 
+/** Cổng xem Báo cáo HTML từ xa qua HTTPS Tunnel (thay thế hoàn toàn link localhost:5678 cho người dùng thử ở máy khác) */
+app.get('/api/reports/latest-html', async (_req, res) => {
+  try {
+    const n8nResp = await fetch('http://127.0.0.1:5678/webhook/xem-bao-cao', { signal: AbortSignal.timeout(4000) }).catch(
+      () => null
+    );
+    if (n8nResp && n8nResp.ok) {
+      const html = await n8nResp.text();
+      if (html && html.includes('<')) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(html);
+      }
+    }
+  } catch {
+    // Fallback render HTML trực tiếp từ dữ liệu sống bên dưới
+  }
+
+  const dataset = getActiveDataset();
+  const rec = reconcileOrders(dataset.orders);
+  const rowsHtml = rec.items
+    .map(
+      (o) => `<tr>
+        <td><strong>${o.order_id}</strong></td>
+        <td>${o.san}</td>
+        <td>${o.sku}</td>
+        <td style="text-align:right">${Number(o.doanh_thu_don).toLocaleString('vi-VN')} đ</td>
+        <td style="text-align:right;color:${o.lech_tien_vi !== 0 ? '#dc2626' : '#059669'}">${Number(o.lech_tien_vi).toLocaleString('vi-VN')} đ</td>
+        <td>${o.ket_luan}</td>
+        <td>${o.phong_xu_ly}</td>
+      </tr>`
+    )
+    .join('');
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Báo cáo Điều hành OmniOps AI Studio</title>
+    <style>
+      body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f172a;color:#f8fafc;padding:32px;margin:0}
+      .wrap{max-width:1040px;margin:0 auto;background:#1e293b;border-radius:18px;padding:28px;border:1px solid #334155}
+      h1{margin:0 0 6px;font-size:22px} p{margin:0 0 20px;color:#94a3b8;font-size:13px}
+      table{width:100%;border-collapse:collapse;font-size:13px}
+      th,td{padding:10px 12px;border-bottom:1px solid #334155;text-align:left}
+      th{color:#cbd5e1;background:#0f172a}
+    </style></head><body><div class="wrap">
+      <h1>Báo cáo Đối soát &amp; Vận hành Trực tiếp — OmniOps AI Studio</h1>
+      <p>Kết xuất thời gian thực lúc ${new Date().toLocaleString('vi-VN')} · Nguồn dữ liệu: ${dataset.ordersSource}</p>
+      <table><thead><tr><th>Mã đơn</th><th>Kênh</th><th>SKU</th><th>Doanh thu</th><th>Lệch ví</th><th>Kết luận</th><th>Bộ phận xử lý</th></tr></thead>
+      <tbody>${rowsHtml}</tbody></table>
+    </div></body></html>`);
+});
+
 /** 10. Telemetry & Analytics Hành vi người dùng */
 app.get('/api/analytics', (_req, res) => {
   res.json({ ok: true, ...getAnalyticsSummary() });
@@ -484,10 +573,13 @@ app.use(createConnectorRouter());
 app.use(createErpInventoryRouter());
 app.use(createErpPhase2Router());
 app.use(createErpFinanceRouter());
+app.use(createAmisBridgeRouter(PORT));
 
 /** Khởi chạy các engine hạ tầng theo đúng thứ tự trước khi mở cổng HTTP */
 async function bootstrapServer() {
   await initStorageEngines();
+  initAmisBridgeSchema();
+  startAmisFolderWatcher();
   await initQueueEngine();
   await syncKnowledgeIndex();
   registerQueueProcessor(processAgentQueueJob);

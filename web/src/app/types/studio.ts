@@ -5,6 +5,7 @@ export type ExecutionMode = 'fast' | 'strict';
 export type UserRole = 'bgd' | 'product_growth' | 'ke_toan' | 'marketing' | 'sale' | 'kho';
 export type NavTab =
   | 'command'
+  | 'amis_bridge'
   | 'erp_inventory'
   | 'erp_operations'
   | 'erp_finance'
@@ -784,4 +785,90 @@ export interface AdminConfigResponse {
   scenarios: AdminScenarioItem[];
   updatedAt: string;
   message?: string;
+}
+
+export interface AmisInventoryRow {
+  sku: string;
+  amis_code: string;
+  name: string;
+  category: string;
+  unit: string;
+  sell_price_vnd: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  on_hand: number;
+  reserved: number;
+  available: number;
+  updated_at: string;
+}
+
+export interface AmisOrderRow {
+  order_no: string;
+  customer_name: string;
+  customer_code: string;
+  customer_phone: string;
+  tier: string;
+  address: string;
+  status: string;
+  subtotal_vnd: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  note: string;
+  updated_at: string;
+}
+
+export interface AmisZnsMessage {
+  id: string;
+  idempotency_key: string;
+  order_no: string;
+  customer_name: string;
+  customer_phone: string;
+  stage: 'ORDER_CONFIRMED' | 'WAREHOUSE_DISPATCHED' | 'WARRANTY_ACTIVATED' | string;
+  template_code: string;
+  message_title: string;
+  message_body: string;
+  warranty_code: string;
+  warehouse_name: string;
+  installer_contact: string;
+  status: string;
+  created_at: string;
+}
+
+export interface AmisBridgeRun {
+  run_id: string;
+  job_id: string;
+  method: string;
+  source_label: string;
+  skus_synced: number;
+  customers_synced: number;
+  orders_synced: number;
+  zns_dispatched: number;
+  zns_deduped: number;
+  steps: string[];
+  created_at: string;
+}
+
+export interface AmisBridgeOverview {
+  ok: boolean;
+  watchInboxPath: string;
+  inboxPendingCount: number;
+  kpis: {
+    totalAvailableUnits: number;
+    distinctSkus: number;
+    syncedOrdersCount: number;
+    znsSentCount: number;
+    znsDedupedCount: number;
+  };
+  inventory: AmisInventoryRow[];
+  orders: AmisOrderRow[];
+  znsOutbox: AmisZnsMessage[];
+  runs: AmisBridgeRun[];
+}
+
+export interface AmisCustomerAskResponse {
+  ok: boolean;
+  rbacBlocked: boolean;
+  piiMasked?: boolean;
+  viewerRole: string;
+  answerMarkdown: string;
 }

@@ -21,6 +21,10 @@ server/jobs/*
 !server/jobs/.gitkeep
 data/active_dataset_state.json
 data/analytics_events.json
+data/amis_watch_inbox/*
+data/amis_watch_processed/*
+data/amis_watch_failed/*
+docs/*GOVI*
 backend-service/watchdog.pid
 backend-service/current-tunnel-url.txt
 *.log

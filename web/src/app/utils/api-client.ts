@@ -6,6 +6,8 @@ import type {
   AdminScenarioItem,
   AdminSystemSettings,
   AgentRunResult,
+  AmisBridgeOverview,
+  AmisCustomerAskResponse,
   AnalyticsResponse,
   AuthProvidersInfo,
   AuthUser,
@@ -114,6 +116,11 @@ function isLocalhostRuntime(): boolean {
   return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 }
 
+/** Kiểm tra xem người dùng có đang mở trên máy dev local hay đang truy cập link dùng thử từ xa */
+export function isLocalDevMachine(): boolean {
+  return isLocalhostRuntime();
+}
+
 export async function discoverLiveBackendUrl(forceRefresh = false): Promise<string> {
   if (isLocalhostRuntime()) return '';
 
@@ -126,6 +133,22 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
       window.localStorage.setItem(STORAGE_API_KEY, cleaned);
       return cleaned;
     }
+  }
+
+  // Ưu tiên đọc qua Raw GitHub CDN trước (không bị giới hạn 60 lượt/giờ theo IP văn phòng như api.github.com)
+  try {
+    const rawRes = await fetch(`${GIST_RAW_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+    if (rawRes.ok) {
+      const parsed = await rawRes.json();
+      if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
+        const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
+        discoveredBaseUrl = cleaned;
+        if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
+        return cleaned;
+      }
+    }
+  } catch {
+    // Chuyển sang nguồn dự phòng GitHub REST API nếu CDN tạm trễ
   }
 
   try {
@@ -141,21 +164,6 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
           if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
           return cleaned;
         }
-      }
-    }
-  } catch {
-    // Chuyển sang nguồn dự phòng Raw Gist
-  }
-
-  try {
-    const rawRes = await fetch(`${GIST_RAW_URL}?_t=${Date.now()}`, { cache: 'no-store' });
-    if (rawRes.ok) {
-      const parsed = await rawRes.json();
-      if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
-        const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
-        discoveredBaseUrl = cleaned;
-        if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-        return cleaned;
       }
     }
   } catch {
@@ -575,6 +583,45 @@ export const apiClient = {
     }),
 
   resetAdminConfig: () => requestJson<AdminConfigResponse>('/api/admin/reset', { method: 'POST' }),
+
+  // Mô-đun Cầu nối MISA AMIS Không Cần Open API (Watch Folder + Bot RPA -> Kho/CRM -> Zalo ZNS & AI Tư vấn)
+  getAmisBridgeOverview: () => requestJson<AmisBridgeOverview>('/api/amis-bridge/overview'),
+
+  dropAmisWatchFolderSample: () =>
+    requestJson<{ ok: boolean; message: string; overview: AmisBridgeOverview }>('/api/amis-bridge/drop-watch-folder', {
+      method: 'POST',
+    }),
+
+  uploadAmisCsv: (csvContent: string, fileName: string) =>
+    requestJson<{ ok: boolean; message: string; overview: AmisBridgeOverview }>('/api/amis-bridge/upload-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csvContent, fileName }),
+    }),
+
+  runAmisPlaywrightPull: () =>
+    requestJson<{ ok: boolean; message: string; overview: AmisBridgeOverview }>('/api/amis-bridge/run-rpa-pull', {
+      method: 'POST',
+    }),
+
+  simulateAmisOrderStage: (orderNo: string, nextStage: string) =>
+    requestJson<{ ok: boolean; deduped: boolean; message: string; overview: AmisBridgeOverview }>(
+      '/api/amis-bridge/simulate-stage',
+      {
+        method: 'POST',
+        body: JSON.stringify({ orderNo, nextStage }),
+      }
+    ),
+
+  resetAmisDemoData: () =>
+    requestJson<{ ok: boolean; message: string; overview: AmisBridgeOverview }>('/api/amis-bridge/reset-demo', {
+      method: 'POST',
+    }),
+
+  askAmisCustomerAi: (question: string, viewerRole: string) =>
+    requestJson<AmisCustomerAskResponse>('/api/amis-bridge/customer-ask', {
+      method: 'POST',
+      body: JSON.stringify({ question, viewerRole }),
+    }),
 };
 
 export function formatVnd(amount: number): string {

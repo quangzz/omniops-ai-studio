@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Bot, Loader2, Share2 } from 'lucide-react';
 import type {
   AdminConfigResponse,
   AgentRunResult,
@@ -13,28 +13,64 @@ import type {
 } from './types/studio';
 import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
-import { Sidebar } from './components/layout/Sidebar';
+import { Sidebar, type UiDensity } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { CommandStudioView } from './components/features/CommandStudioView';
 import { EmailReportModal } from './components/features/EmailReportModal';
 import { AuthLoginModal } from './components/features/AuthLoginModal';
 
-// Áp dụng Code-Splitting (React.lazy) cho các tab nặng biểu đồ, Live Connectors & trang /admin
-const DataWorkspaceView = lazy(() => import('./components/features/DataWorkspaceView').then((m) => ({ default: m.DataWorkspaceView })));
-const ErpInventoryView = lazy(() => import('./components/features/erp/ErpInventoryView').then((m) => ({ default: m.ErpInventoryView })));
-const ErpOperationsView = lazy(() => import('./components/features/erp/ErpOperationsView').then((m) => ({ default: m.ErpOperationsView })));
-const ErpFinanceView = lazy(() => import('./components/features/erp/ErpFinanceView').then((m) => ({ default: m.ErpFinanceView })));
-const GrowthStudioView = lazy(() => import('./components/features/GrowthStudioView').then((m) => ({ default: m.GrowthStudioView })));
-const ConnectorsView = lazy(() => import('./components/features/ConnectorsView').then((m) => ({ default: m.ConnectorsView })));
-const AnalyticsJobsView = lazy(() => import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView })));
-const ArchitectureView = lazy(() => import('./components/features/ArchitectureView').then((m) => ({ default: m.ArchitectureView })));
-const AdminPanelView = lazy(() => import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView })));
+// Áp dụng Code-Splitting (React.lazy) cho các phân hệ để tốc độ mở link lần đầu cực nhanh
+const AmisNoApiBridgeView = lazy(() =>
+  import('./components/features/amis/AmisNoApiBridgeView').then((m) => ({ default: m.AmisNoApiBridgeView }))
+);
+const DataWorkspaceView = lazy(() =>
+  import('./components/features/DataWorkspaceView').then((m) => ({ default: m.DataWorkspaceView }))
+);
+const ErpInventoryView = lazy(() =>
+  import('./components/features/erp/ErpInventoryView').then((m) => ({ default: m.ErpInventoryView }))
+);
+const ErpOperationsView = lazy(() =>
+  import('./components/features/erp/ErpOperationsView').then((m) => ({ default: m.ErpOperationsView }))
+);
+const ErpFinanceView = lazy(() =>
+  import('./components/features/erp/ErpFinanceView').then((m) => ({ default: m.ErpFinanceView }))
+);
+const GrowthStudioView = lazy(() =>
+  import('./components/features/GrowthStudioView').then((m) => ({ default: m.GrowthStudioView }))
+);
+const ConnectorsView = lazy(() =>
+  import('./components/features/ConnectorsView').then((m) => ({ default: m.ConnectorsView }))
+);
+const AnalyticsJobsView = lazy(() =>
+  import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView }))
+);
+const ArchitectureView = lazy(() =>
+  import('./components/features/ArchitectureView').then((m) => ({ default: m.ArchitectureView }))
+);
+const AdminPanelView = lazy(() =>
+  import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
+);
+
+const VALID_TABS: NavTab[] = [
+  'amis_bridge',
+  'command',
+  'erp_inventory',
+  'erp_operations',
+  'erp_finance',
+  'data',
+  'growth',
+  'connectors',
+  'analytics',
+  'architecture',
+];
+
+const SIMPLE_TABS: NavTab[] = ['amis_bridge', 'command', 'erp_inventory', 'growth'];
 
 function TabLoader() {
   return (
     <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
       <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-      Đang tải mô-đun giao diện...
+      Đang tải giao diện dùng thử...
     </div>
   );
 }
@@ -44,10 +80,25 @@ function checkIsAdminPath(): boolean {
   return window.location.pathname.toLowerCase().startsWith('/admin');
 }
 
-/** Thành phần gốc điều phối toàn bộ giao diện OmniOps AI Studio v3.0 & tuyến đường /admin */
+function readInitialTab(): NavTab {
+  if (typeof window === 'undefined') return 'amis_bridge';
+  const raw = new URLSearchParams(window.location.search).get('tab') as NavTab | null;
+  if (raw && VALID_TABS.includes(raw)) return raw;
+  return 'amis_bridge';
+}
+
+function readInitialDensity(initialTab: NavTab): UiDensity {
+  if (typeof window === 'undefined') return 'simple';
+  const viewParam = new URLSearchParams(window.location.search).get('view');
+  if (viewParam === 'full' || !SIMPLE_TABS.includes(initialTab)) return 'full';
+  return 'simple';
+}
+
+/** Thành phần gốc điều phối toàn bộ giao diện Dùng thử Trực quan & Chuyên sâu OmniOps AI Studio */
 export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminPath());
-  const [activeTab, setActiveTab] = useState<NavTab>('command');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => readInitialTab());
+  const [uiDensity, setUiDensity] = useState<UiDensity>(() => readInitialDensity(readInitialTab()));
   const [mode, setMode] = useState<StudioMode>('ops');
   const [executionMode, setExecutionMode] = useState<ExecutionMode>('fast');
   const [userRole, setUserRole] = useState<UserRole>('bgd');
@@ -70,7 +121,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setIsAdminRoute(checkIsAdminPath());
+    const onPopState = () => {
+      setIsAdminRoute(checkIsAdminPath());
+      setActiveTab(readInitialTab());
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -93,7 +147,7 @@ export function App() {
       setErrorMsg('');
     } catch (err) {
       console.error('[DEBUG][App] Lỗi tải trạng thái hệ thống:', err);
-      setErrorMsg('Không kết nối được máy chủ Backend local. Hãy đảm bảo máy chủ đang mở và bấm đồng bộ lại ở Tab Kiến trúc.');
+      setErrorMsg('Đang kết nối tới máy chủ Demo. Vui lòng đợi vài giây rồi tải lại trang.');
     }
   }, []);
 
@@ -140,6 +194,36 @@ export function App() {
     setUserRole(nextRole);
   }, []);
 
+  const syncUrlTab = useCallback((nextTab: NavTab, nextDensity: UiDensity) => {
+    if (typeof window === 'undefined' || checkIsAdminPath()) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', nextTab);
+    if (nextDensity === 'full') url.searchParams.set('view', 'full');
+    else url.searchParams.delete('view');
+    window.history.replaceState({}, '', url.toString());
+  }, []);
+
+  const handleTabChange = useCallback(
+    (nextTab: NavTab) => {
+      const nextDensity: UiDensity = !SIMPLE_TABS.includes(nextTab) ? 'full' : uiDensity;
+      if (nextDensity !== uiDensity) setUiDensity(nextDensity);
+      setActiveTab(nextTab);
+      syncUrlTab(nextTab, nextDensity);
+      void apiClient.trackEvent('tab_switch', { tab: nextTab });
+    },
+    [uiDensity, syncUrlTab]
+  );
+
+  const handleToggleDensity = useCallback(
+    (nextDensity: UiDensity) => {
+      setUiDensity(nextDensity);
+      const fallbackTab = nextDensity === 'simple' && !SIMPLE_TABS.includes(activeTab) ? 'amis_bridge' : activeTab;
+      if (fallbackTab !== activeTab) setActiveTab(fallbackTab);
+      syncUrlTab(fallbackTab, nextDensity);
+    },
+    [activeTab, syncUrlTab]
+  );
+
   const handleRunAgent = useCallback(
     async (prompt: string, overrideMode?: StudioMode, overrideRole?: UserRole) => {
       const effectiveMode = overrideMode || mode;
@@ -150,7 +234,7 @@ export function App() {
         await apiClient.issueRoleSession(overrideRole).catch(() => {});
       }
 
-      setActiveTab('command');
+      handleTabChange('command');
       setErrorMsg('');
       setIsRunning(true);
       try {
@@ -168,17 +252,12 @@ export function App() {
         setIsRunning(false);
       }
     },
-    [mode, executionMode, userRole, loadWorkspaceData]
+    [mode, executionMode, userRole, loadWorkspaceData, handleTabChange]
   );
 
   const handleQuickExportCsv = () => {
     const rawPath = lastResult?.csvDownloadApiUrl || `/api/reports/latest.csv?mode=${mode}`;
     window.open(resolveApiUrl(rawPath), '_blank');
-  };
-
-  const handleTabChange = (nextTab: NavTab) => {
-    setActiveTab(nextTab);
-    void apiClient.trackEvent('tab_switch', { tab: nextTab });
   };
 
   if (isAdminRoute) {
@@ -206,6 +285,8 @@ export function App() {
       <div className="flex min-h-screen flex-col bg-[#090e1a] text-slate-100 lg:flex-row">
         <Sidebar
           activeTab={activeTab}
+          uiDensity={uiDensity}
+          onToggleDensity={handleToggleDensity}
           onSelectTab={handleTabChange}
           onOpenAdmin={() => navigateRoute(true)}
           studioTitle={adminConfig?.settings?.studioTitle}
@@ -215,6 +296,8 @@ export function App() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TopHeader
+            activeTab={activeTab}
+            uiDensity={uiDensity}
             mode={mode}
             onModeChange={setMode}
             userRole={userRole}
@@ -227,7 +310,40 @@ export function App() {
             onOpenEmailModal={() => setEmailModalOpen(true)}
           />
 
-          <main className="mx-auto w-full max-w-7xl flex-1 p-5">
+          <main className="mx-auto w-full max-w-7xl flex-1 p-3 sm:p-5">
+            {/* Thanh chọn nhanh 2 bài toán Demo chủ lực trên Desktop/Tablet (trên Mobile đã có sẵn thanh 4 tab ngang ngay trên) */}
+            <div className="mb-4 hidden flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/70 px-4 py-2.5 sm:flex">
+              <span className="text-xs font-medium text-slate-300">
+                Chọn nhanh bài toán bạn muốn dùng thử trực tiếp:
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('amis_bridge')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    activeTab === 'amis_bridge'
+                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
+                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500 hover:text-white'
+                  }`}
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  1. Tự động hóa MISA AMIS → Khách hàng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('command')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    activeTab === 'command'
+                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
+                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500 hover:text-white'
+                  }`}
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  2. Đội 4 Trợ lý AI Đối soát &amp; Nhắc việc
+                </button>
+              </div>
+            </div>
+
             {activeTab === 'command' && (
               <CommandStudioView
                 mode={mode}
@@ -245,8 +361,13 @@ export function App() {
             )}
 
             <Suspense fallback={<TabLoader />}>
-              {activeTab === 'erp_inventory' && <ErpInventoryView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />}
-              {activeTab === 'erp_operations' && <ErpOperationsView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'amis_bridge' && <AmisNoApiBridgeView onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'erp_inventory' && (
+                <ErpInventoryView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />
+              )}
+              {activeTab === 'erp_operations' && (
+                <ErpOperationsView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />
+              )}
               {activeTab === 'erp_finance' && <ErpFinanceView userRole={userRole} />}
               {activeTab === 'data' && <DataWorkspaceView dataset={dataset} onDatasetUpdated={loadWorkspaceData} />}
               {activeTab === 'growth' && (
@@ -258,7 +379,9 @@ export function App() {
               )}
               {activeTab === 'connectors' && <ConnectorsView onDatasetUpdated={loadWorkspaceData} />}
               {activeTab === 'analytics' && <AnalyticsJobsView />}
-              {activeTab === 'architecture' && <ArchitectureView health={health} dataset={dataset} userRole={userRole} />}
+              {activeTab === 'architecture' && (
+                <ArchitectureView health={health} dataset={dataset} userRole={userRole} />
+              )}
             </Suspense>
           </main>
         </div>

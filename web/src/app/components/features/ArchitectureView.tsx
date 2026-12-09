@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Database, ExternalLink, Layers, Link2, Lock, RefreshCw, Server, ShieldCheck } from 'lucide-react';
 import type { DatasetSummaryResponse, HealthResponse, UserRole } from '../../types/studio';
-import { discoverLiveBackendUrl, getApiBaseUrl, setApiBaseUrl } from '../../utils/api-client';
+import { discoverLiveBackendUrl, getApiBaseUrl, isLocalDevMachine, resolveApiUrl, setApiBaseUrl } from '../../utils/api-client';
 import { Badge } from '../ui/Badge';
 import { HybridRagPlayground } from './HybridRagPlayground';
 
@@ -86,22 +86,24 @@ export function ArchitectureView({ health, dataset, userRole }: ArchitectureView
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {isLocalDevMachine() && (
+              <a
+                href="http://localhost:5678"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                Mở n8n Workflow Canvas
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
             <a
-              href="http://localhost:5678"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-            >
-              Mở n8n Workflow Canvas
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-            <a
-              href="http://localhost:5678/webhook/xem-bao-cao"
+              href={resolveApiUrl('/api/reports/latest-html')}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
             >
-              n8n HTML Report Portal
+              Xem Báo cáo Bản In (HTML)
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </div>

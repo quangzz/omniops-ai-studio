@@ -63,12 +63,20 @@ function Ensure-N8nRunning {
     }
 
     Write-WatchdogLog "[START] Dang khoi chay n8n Multi-Agent Engine (:5678)..."
-    $env:N8N_USER_FOLDER = Join-Path $rootDir ".n8n_local"
+    $localN8nFolder = Join-Path $rootDir ".n8n_local"
+    $legacyN8nFolder = "C:\Users\Admin\.gemini\antigravity\scratch\n8n-lab\.n8n_local"
+    if (Test-Path $localN8nFolder) {
+        $env:N8N_USER_FOLDER = $localN8nFolder
+    } elseif (Test-Path $legacyN8nFolder) {
+        $env:N8N_USER_FOLDER = $legacyN8nFolder
+    } else {
+        $env:N8N_USER_FOLDER = $localN8nFolder
+    }
     $env:GENERIC_TIMEZONE = "Asia/Ho_Chi_Minh"
     $env:TZ = "Asia/Ho_Chi_Minh"
     $env:N8N_PORT = "5678"
     $env:N8N_SECURE_COOKIE = "false"
-    $env:N8N_RESTRICT_FILE_ACCESS_TO = "$reportsDir;$dataDir"
+    $env:N8N_RESTRICT_FILE_ACCESS_TO = "$reportsDir;$dataDir;C:\Users\Admin\.gemini\antigravity\scratch\n8n-lab\reports;C:\Users\Admin\.gemini\antigravity\scratch\n8n-lab\data"
     $env:N8N_LOG_LEVEL = "info"
     $env:N8N_LOG_OUTPUT = "file"
     $env:N8N_LOG_FILE_LOCATION = Join-Path $logDir "n8n-debug.log"
@@ -86,7 +94,9 @@ function Ensure-N8nRunning {
 function Ensure-GatewayRunning {
     if (Test-HttpOk "http://127.0.0.1:3001/api/health" 3) { return $true }
 
-    $existing = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match "index\.js" -and $_.CommandLine -match "n8n-lab" }
+    $existing = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object {
+        $_.CommandLine -match "index\.js" -and ($_.CommandLine -match "omniops-ai-studio" -or $_.CommandLine -match "n8n-lab")
+    }
     if ($existing) {
         Write-WatchdogLog "[WAIT] Express API Gateway dang khoi dong..."
         return $false
