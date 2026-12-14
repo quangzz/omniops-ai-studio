@@ -17,11 +17,11 @@ import {
   updateLocalAiPolicy,
   upsertLocalAiNode,
 } from '../ai/local-ai-router.js';
-import { requireRoleAccess } from '../auth/route-guards.js';
+import { requireRoleAccess, requireSuperAdminOrDemoBgd } from '../auth/route-guards.js';
 
 export function createLocalAiRouter() {
   const router = express.Router();
-  const requireInfraAdmin = requireRoleAccess(['bgd'], 'cấu hình Cụm Máy chủ AI Nội bộ');
+  const requireInfraAdmin = requireSuperAdminOrDemoBgd('cấu hình Cụm Máy chủ AI Nội bộ');
 
   router.get('/api/local-ai/overview', (_req, res) => {
     try {

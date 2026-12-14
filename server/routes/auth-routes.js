@@ -65,11 +65,12 @@ export function createAuthRouter() {
     });
   });
 
-  /** Thông tin người dùng hiện đang xác thực qua JWT */
+  /** Thông tin người dùng hiện đang xác thực qua JWT (gồm 3 cấp SuperAdmin / Admin / Staff) */
   router.get('/api/auth/me', (req, res) => {
     if (!req.auth) {
       return res.json({ ok: true, authenticated: false, user: null });
     }
+    const adminLevel = req.auth.adminLevel || (req.auth.isSuperAdmin ? 'superadmin' : req.auth.isAdmin ? 'admin' : 'staff');
     return res.json({
       ok: true,
       authenticated: req.auth.tokenType === 'user_jwt',
@@ -78,7 +79,9 @@ export function createAuthRouter() {
         email: req.auth.email,
         displayName: req.auth.name,
         role: req.auth.role,
-        isAdmin: Boolean(req.auth.isAdmin),
+        adminLevel,
+        isSuperAdmin: Boolean(req.auth.isSuperAdmin || adminLevel === 'superadmin'),
+        isAdmin: Boolean(req.auth.isAdmin || adminLevel !== 'staff'),
         provider: req.auth.provider,
         tokenType: req.auth.tokenType,
       },
@@ -180,38 +183,54 @@ export function createAuthRouter() {
     }
   });
 
-  /** Quản trị Đa Tài Khoản (/api/admin/users) — chỉ Admin mới truy cập được */
-  router.get('/api/admin/users', requireAdminAuth, (_req, res) => {
-    res.json({ ok: true, users: listUsers() });
+  /** Quản trị Đa Tài Khoản (/api/admin/users) — SuperAdmin quản lý toàn bộ; Admin chỉ quản lý Nhân viên (STAFF) */
+  router.get('/api/admin/users', requireAdminAuth, (req, res) => {
+    res.json({
+      ok: true,
+      actorLevel: req.auth?.adminLevel || 'admin',
+      actorIsSuperAdmin: Boolean(req.auth?.isSuperAdmin),
+      users: listUsers(),
+    });
   });
 
   router.post('/api/admin/users', requireAdminAuth, (req, res) => {
     try {
-      const created = createUser(req.body || {});
-      trackEvent('admin_create_user', { role: created.role, isAdmin: created.isAdmin });
-      res.status(201).json({ ok: true, user: created, message: `Đã tạo tài khoản ${created.email} thành công!` });
+      const created = createUser(req.body || {}, req.auth);
+      trackEvent('admin_create_user', { role: created.role, adminLevel: created.adminLevel, by: req.auth?.email });
+      res.status(201).json({
+        ok: true,
+        user: created,
+        message: `Đã tạo tài khoản ${created.email} (${created.adminLevel.toUpperCase()} · ${created.role}) thành công!`,
+      });
     } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
+      const status = String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400;
+      res.status(status).json({ ok: false, message: err.message });
     }
   });
 
   router.put('/api/admin/users/:id', requireAdminAuth, (req, res) => {
     try {
-      const updated = updateUser(req.params.id, req.body || {});
-      trackEvent('admin_update_user', { userId: updated.id, role: updated.role, isAdmin: updated.isAdmin });
-      res.json({ ok: true, user: updated, message: `Đã cập nhật phân quyền cho ${updated.email}!` });
+      const updated = updateUser(req.params.id, req.body || {}, req.auth);
+      trackEvent('admin_update_user', { userId: updated.id, role: updated.role, adminLevel: updated.adminLevel, by: req.auth?.email });
+      res.json({
+        ok: true,
+        user: updated,
+        message: `Đã cập nhật phân quyền cho ${updated.email} (${updated.adminLevel.toUpperCase()})!`,
+      });
     } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
+      const status = String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400;
+      res.status(status).json({ ok: false, message: err.message });
     }
   });
 
   router.delete('/api/admin/users/:id', requireAdminAuth, (req, res) => {
     try {
-      const deleted = deleteUser(req.params.id);
-      trackEvent('admin_delete_user', { userId: deleted.deletedId });
+      const deleted = deleteUser(req.params.id, req.auth);
+      trackEvent('admin_delete_user', { userId: deleted.deletedId, by: req.auth?.email });
       res.json({ ok: true, ...deleted, message: 'Đã xóa tài khoản khỏi hệ thống.' });
     } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
+      const status = String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400;
+      res.status(status).json({ ok: false, message: err.message });
     }
   });
 

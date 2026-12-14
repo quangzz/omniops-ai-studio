@@ -21,6 +21,7 @@ import {
   attachAuthContext,
   getAuthProvidersInfo,
   requireAdminAuth,
+  requireSuperAdminAuth,
   signLegacyAdminToken,
   verifyAdminPin,
 } from './auth/sso-service.js';
@@ -658,7 +659,7 @@ app.put('/api/admin/tasks', requireAdminAuth, (req, res) => {
   }
 });
 
-app.post('/api/admin/reset', requireAdminAuth, (_req, res) => {
+app.post('/api/admin/reset', requireSuperAdminAuth, (_req, res) => {
   const fresh = resetAdminConfig();
   trackEvent('admin_reset_defaults', {});
   res.json({ ok: true, ...fresh, message: 'Đã khôi phục kịch bản và cấu hình về mặc định ban đầu.' });

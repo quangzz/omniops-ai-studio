@@ -13,7 +13,7 @@ import {
   syncConnector,
   updateConnectorConfig,
 } from '../connectors/connector-manager.js';
-import { requireAdminAuth } from '../auth/sso-service.js';
+import { requireSuperAdminAuth } from '../auth/sso-service.js';
 
 export function createConnectorRouter() {
   const router = express.Router();
@@ -27,8 +27,8 @@ export function createConnectorRouter() {
     });
   });
 
-  /** Chỉ Admin mới được cập nhật API Key / Webhook / cấu hình kênh */
-  router.put('/api/connectors/:id/config', requireAdminAuth, (req, res) => {
+  /** Chỉ SuperAdmin mới được cập nhật API Key / Webhook / cấu hình kênh */
+  router.put('/api/connectors/:id/config', requireSuperAdminAuth, (req, res) => {
     try {
       const updated = updateConnectorConfig(req.params.id, req.body || {});
       res.json({

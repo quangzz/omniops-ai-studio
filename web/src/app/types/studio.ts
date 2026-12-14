@@ -293,11 +293,15 @@ export interface EmailDispatchResponse {
   message: string;
 }
 
+export type AdminLevel = 'superadmin' | 'admin' | 'staff';
+
 export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
   role: UserRole;
+  adminLevel?: AdminLevel;
+  isSuperAdmin?: boolean;
   isAdmin: boolean;
   provider: string;
   active?: boolean;

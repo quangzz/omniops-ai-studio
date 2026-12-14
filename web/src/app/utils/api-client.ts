@@ -286,14 +286,18 @@ export const apiClient = {
     return res;
   },
 
-  getAdminUsers: () => requestJson<{ ok: boolean; users: AuthUser[] }>('/api/admin/users'),
+  getAdminUsers: () =>
+    requestJson<{ ok: boolean; actorLevel?: 'superadmin' | 'admin' | 'staff'; actorIsSuperAdmin?: boolean; users: AuthUser[] }>(
+      '/api/admin/users'
+    ),
 
   createAdminUser: (payload: {
     email: string;
     displayName: string;
     password?: string;
     role: UserRole;
-    isAdmin: boolean;
+    isAdmin?: boolean;
+    adminLevel?: 'superadmin' | 'admin' | 'staff';
     provider?: string;
   }) =>
     requestJson<{ ok: boolean; user: AuthUser; message: string }>('/api/admin/users', {

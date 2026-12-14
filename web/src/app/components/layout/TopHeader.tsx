@@ -1,21 +1,5 @@
 import { useState } from 'react';
-import {
-  Check,
-  Cpu,
-  Download,
-  Link2,
-  LogIn,
-  LogOut,
-  Mail,
-  Moon,
-  MoreHorizontal,
-  Settings,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Sun,
-  UserCircle2,
-} from 'lucide-react';
+import { Check, Cpu, Download, Link2, LogIn, LogOut, Mail, Moon, MoreHorizontal, Settings, ShieldAlert, ShieldCheck, Sparkles, Sun, UserCircle2 } from 'lucide-react';
 import type { AuthUser, HealthResponse, NavTab, ThemeMode, UserRole } from '../../types/studio';
 import { ROLE_OPTIONS } from '../../utils/api-client';
 
@@ -75,7 +59,14 @@ export function TopHeader({
   const isDark = theme === 'dark';
   const meta = TAB_META[activeTab] || TAB_META.dashboard;
   const currentRoleMeta = ROLE_OPTIONS.find((r) => r.id === userRole) || ROLE_OPTIONS[0];
-  const roleSwitchLocked = Boolean(authUser && !authUser.isAdmin && !demoRoleSwitchEnabled);
+  // Khi đã đăng nhập bằng tài khoản Nhân viên (STAFF), khóa đúng phòng ban của nhân viên đó
+  const roleSwitchLocked = Boolean((authUser && !authUser.isAdmin) || (!authUser && !demoRoleSwitchEnabled));
+  const authBadgeText =
+    authUser?.isSuperAdmin || authUser?.adminLevel === 'superadmin'
+      ? 'SuperAdmin'
+      : authUser?.isAdmin || authUser?.adminLevel === 'admin'
+        ? 'Admin'
+        : 'Nhân viên';
   const localOnline = (health?.localAi?.onlineNodes || 0) > 0;
 
   function handleCopyShareLink() {
@@ -198,6 +189,9 @@ export function TopHeader({
                     <span className="flex min-w-0 items-center gap-1.5 font-semibold">
                       <UserCircle2 className="h-4 w-4 shrink-0 text-indigo-500" />
                       <span className="truncate">{authUser.displayName}</span>
+                      <span className="shrink-0 rounded bg-indigo-600/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                        {authBadgeText}
+                      </span>
                     </span>
                     <button
                       type="button"

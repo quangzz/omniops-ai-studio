@@ -29,15 +29,20 @@ export function isLegacyPinAllowed() {
   return String(process.env.ALLOW_LEGACY_ADMIN_PIN ?? 'true').toLowerCase() !== 'false';
 }
 
-/** Cấp JWT chuẩn cho tài khoản đã xác thực (SSO / Email+Password) */
+/** Cấp JWT chuẩn cho tài khoản đã xác thực (SSO / Email+Password) kèm 3 cấp phân quyền SuperAdmin/Admin/Staff */
 export function issueUserSessionJwt(user) {
+  const adminLevel = user.adminLevel || (user.isSuperAdmin ? 'superadmin' : user.isAdmin ? 'admin' : 'staff');
+  const isSuperAdmin = adminLevel === 'superadmin';
+  const isAdmin = isSuperAdmin || adminLevel === 'admin' || Boolean(user.isAdmin);
   return signJwt(
     {
       sub: user.id,
       email: user.email,
       name: user.displayName,
       role: user.role,
-      isAdmin: Boolean(user.isAdmin),
+      adminLevel,
+      isSuperAdmin,
+      isAdmin,
       provider: user.provider || 'local',
       tokenType: 'user_jwt',
     },
@@ -55,6 +60,8 @@ export function signRoleToken(role) {
       email: `${safeRole}@demo.omniops`,
       name: `Demo Role (${safeRole})`,
       role: safeRole,
+      adminLevel: 'staff',
+      isSuperAdmin: false,
       isAdmin: false,
       provider: 'demo_role',
       tokenType: 'demo_role',
@@ -64,14 +71,16 @@ export function signRoleToken(role) {
   );
 }
 
-/** Ký legacy Admin PIN token để giữ tương thích ngược cho nút mở khóa nhanh khi demo */
+/** Ký legacy Admin PIN token (cấp quyền SuperAdmin cho chủ hệ thống mở khóa nhanh) */
 export function signLegacyAdminToken() {
   return signJwt(
     {
       sub: 'pin_admin',
       email: 'pin-admin@omniops.local',
-      name: 'PIN Quick Admin',
+      name: 'PIN SuperAdmin',
       role: 'bgd',
+      adminLevel: 'superadmin',
+      isSuperAdmin: true,
       isAdmin: true,
       provider: 'pin_legacy',
       tokenType: 'admin_pin',
@@ -101,13 +110,15 @@ export function verifySessionToken(rawToken) {
   if (payload.jti && isTokenRevoked(payload.jti)) return null;
   if (!VALID_ROLES.has(String(payload.role || ''))) return null;
 
-  // Nếu là tài khoản thật trong DB, kiểm tra trạng thái active & quyền mới nhất
+  // Nếu là tài khoản thật trong DB, kiểm tra trạng thái active & cấp quyền mới nhất
   if (payload.tokenType === 'user_jwt' && payload.sub) {
     const liveUser = findUserById(payload.sub);
     if (!liveUser || !liveUser.active) return null;
     return {
       ...payload,
       role: liveUser.role,
+      adminLevel: liveUser.adminLevel,
+      isSuperAdmin: liveUser.isSuperAdmin,
       isAdmin: liveUser.isAdmin,
       name: liveUser.displayName,
       email: liveUser.email,
@@ -118,6 +129,8 @@ export function verifySessionToken(rawToken) {
 
   return {
     ...payload,
+    adminLevel: payload.adminLevel || (payload.isSuperAdmin ? 'superadmin' : payload.isAdmin ? 'admin' : 'staff'),
+    isSuperAdmin: Boolean(payload.isSuperAdmin || payload.adminLevel === 'superadmin'),
     verifiedBy: payload.tokenType === 'admin_pin' ? 'JWT_ADMIN_PIN' : 'JWT_DEMO_ROLE',
   };
 }
@@ -137,7 +150,7 @@ export function attachAuthContext(req, _res, next) {
   next();
 }
 
-/** Express Middleware bảo vệ các endpoint quản trị /api/admin/* (chấp nhận JWT Admin đa tài khoản hoặc Legacy PIN) */
+/** Express Middleware bảo vệ các endpoint quản trị /api/admin/* (chấp nhận SuperAdmin & Admin vận hành) */
 export function requireAdminAuth(req, res, next) {
   const candidates = [req.headers.authorization, req.headers['x-omniops-admin'], req.headers['x-omniops-session']];
   for (const token of candidates) {
@@ -149,7 +162,34 @@ export function requireAdminAuth(req, res, next) {
   }
   return res.status(401).json({
     ok: false,
-    message: 'Cần đăng nhập tài khoản Quản trị (SSO / Email Admin) hoặc mở khóa Admin PIN để thực hiện thao tác này.',
+    message: 'Cần đăng nhập tài khoản Quản trị (SuperAdmin / Admin) hoặc mở khóa Admin PIN để thực hiện thao tác này.',
+  });
+}
+
+/** Express Middleware tối cao chỉ dành cho SUPERADMIN (chặn Admin thường 403 Forbidden) */
+export function requireSuperAdminAuth(req, res, next) {
+  const candidates = [req.headers.authorization, req.headers['x-omniops-admin'], req.headers['x-omniops-session']];
+  let foundLowerAdmin = false;
+  for (const token of candidates) {
+    const verified = verifySessionToken(token);
+    if (verified && (verified.isSuperAdmin || verified.adminLevel === 'superadmin')) {
+      req.auth = verified;
+      return next();
+    }
+    if (verified && verified.isAdmin) {
+      foundLowerAdmin = true;
+    }
+  }
+  if (foundLowerAdmin) {
+    return res.status(403).json({
+      ok: false,
+      rbacBlocked: true,
+      message: 'Từ chối phân quyền: Thao tác hạ tầng/bảo mật tối cao này chỉ dành cho SuperAdmin (tài khoản Admin thường không có quyền).',
+    });
+  }
+  return res.status(401).json({
+    ok: false,
+    message: 'Cần đăng nhập tài khoản SuperAdmin để thực hiện thao tác này.',
   });
 }
 

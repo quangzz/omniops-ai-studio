@@ -1,8 +1,8 @@
 /**
- * Quản lý Tài khoản Đa Người dùng & Phân quyền Admin trong SQLite WAL (`users`, `revoked_tokens`):
- * - Tự động seed tài khoản Super Admin & tài khoản mẫu các phòng ban ở lần khởi chạy đầu tiên
- * - Hỗ trợ đăng nhập Local (Email + Password băm scrypt), Google OAuth2 và Lark SSO
- * - Hỗ trợ CRUD tài khoản từ trang /admin (tạo, phân quyền role, cấp/thu hồi quyền Admin, khóa tài khoản)
+ * Quản lý Tài khoản Đa Người dùng & Phân cấp 3 Cấp Quyền (SUPERADMIN > ADMIN > STAFF) trên SQLite WAL:
+ * - Tự động migrate thêm cột `admin_level` cho DB đang chạy mà không mất dữ liệu
+ * - Seed sẵn đầy đủ tài khoản SuperAdmin, Admin Vận hành và 6 tài khoản Nhân viên các phòng ban Govi
+ * - Chống leo thang đặc quyền (Anti-Privilege Escalation): Admin thường KHÔNG thể tạo/sửa/khóa/xóa Admin hoặc SuperAdmin
  */
 
 import crypto from 'node:crypto';
@@ -10,17 +10,29 @@ import { getDb } from '../storage/db.js';
 import { hashPassword, verifyPassword } from './jwt-utils.js';
 
 export const VALID_ROLES = new Set(['bgd', 'product_growth', 'ke_toan', 'marketing', 'sale', 'kho']);
+export const VALID_ADMIN_LEVELS = new Set(['superadmin', 'admin', 'staff']);
 
 let seeded = false;
 
+function normalizeAdminLevel(rawLevel, isAdminFallback = false) {
+  const lvl = String(rawLevel || '').trim().toLowerCase();
+  if (VALID_ADMIN_LEVELS.has(lvl)) return lvl;
+  return isAdminFallback ? 'admin' : 'staff';
+}
+
 function mapUserRow(row) {
   if (!row) return null;
+  const adminLevel = normalizeAdminLevel(row.admin_level, Boolean(row.is_admin));
+  const isSuperAdmin = adminLevel === 'superadmin';
+  const isAdmin = isSuperAdmin || adminLevel === 'admin' || Boolean(row.is_admin);
   return {
     id: row.id,
     email: row.email,
     displayName: row.display_name,
     role: row.role,
-    isAdmin: Boolean(row.is_admin),
+    adminLevel,
+    isSuperAdmin,
+    isAdmin,
     provider: row.provider,
     providerSub: row.provider_sub || null,
     active: Boolean(row.active),
@@ -29,79 +41,173 @@ function mapUserRow(row) {
   };
 }
 
-/** Đảm bảo bảng users có sẵn Super Admin và nhóm tài khoản mẫu cho các phòng ban */
+/** Đảm bảo bảng users có cột admin_level và đầy đủ tài khoản SuperAdmin, Admin & Nhân viên phòng ban */
 export function ensureUsersSeeded() {
   if (seeded) return;
   seeded = true;
   const db = getDb();
-  const count = db.prepare('SELECT COUNT(*) AS c FROM users').get()?.c || 0;
-  if (count > 0) return;
+
+  // 1. Auto-migrate cột admin_level an toàn cho DB hiện có
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!cols.includes('admin_level')) {
+    db.exec(`ALTER TABLE users ADD COLUMN admin_level TEXT NOT NULL DEFAULT 'staff';`);
+    db.exec(`UPDATE users SET admin_level = 'superadmin' WHERE id = 'usr_super_admin' OR lower(email) = 'quangsicmedia@gmail.com';`);
+    db.exec(`UPDATE users SET admin_level = 'admin' WHERE is_admin = 1 AND admin_level = 'staff';`);
+  }
+
+  // Đảm bảo tài khoản gốc quangsicmedia@gmail.com luôn có admin_level = 'superadmin'
+  db.prepare(
+    `UPDATE users SET admin_level = 'superadmin', is_admin = 1, role = 'bgd'
+     WHERE lower(email) = 'quangsicmedia@gmail.com'`
+  ).run();
 
   const now = new Date().toISOString();
-  const adminPassword = process.env.ADMIN_DEFAULT_PASSWORD || 'Apero@2026';
+  const superAdminPass = process.env.ADMIN_DEFAULT_PASSWORD || 'Apero@2026';
+  const goviSuperPass = process.env.SUPERADMIN_GOVI_PASSWORD || 'SuperAdmin@2026';
+  const goviAdminPass = process.env.ADMIN_GOVI_PASSWORD || 'Admin@2026';
+  const staffPass = process.env.STAFF_DEFAULT_PASSWORD || 'Govi@2026';
+  const legacyDemoPass = process.env.DEMO_USER_PASSWORD || 'OmniOps@2026';
+
   const defaultUsers = [
+    // === CẤP 1: SUPERADMIN (Toàn quyền hệ thống, AI LAN, Connectors & Quản trị Admin) ===
     {
       id: 'usr_super_admin',
       email: 'quangsicmedia@gmail.com',
-      displayName: 'Phạm Phúc Quang (BGĐ / Admin)',
-      password: adminPassword,
+      displayName: 'Phạm Phúc Quang (SuperAdmin · BGĐ)',
+      password: superAdminPass,
       role: 'bgd',
-      isAdmin: 1,
+      adminLevel: 'superadmin',
       provider: 'local',
     },
     {
-      id: 'usr_growth_lead',
-      email: 'growth@omniops.local',
-      displayName: 'Product & Growth Lead',
-      password: process.env.DEMO_USER_PASSWORD || 'OmniOps@2026',
+      id: 'usr_govi_superadmin',
+      email: 'superadmin@govi.vn',
+      displayName: 'Giám đốc Hệ thống Govi (SuperAdmin)',
+      password: goviSuperPass,
+      role: 'bgd',
+      adminLevel: 'superadmin',
+      provider: 'local',
+    },
+    // === CẤP 2: ADMIN (Quản trị vận hành, Playbooks, RAG & quản lý tài khoản Nhân viên) ===
+    {
+      id: 'usr_govi_admin_ops',
+      email: 'admin@govi.vn',
+      displayName: 'Trần Minh Quân (Admin Vận hành)',
+      password: goviAdminPass,
+      role: 'bgd',
+      adminLevel: 'admin',
+      provider: 'local',
+    },
+    {
+      id: 'usr_govi_admin_it',
+      email: 'admin.it@govi.vn',
+      displayName: 'Nguyễn Hải Đăng (Admin Điều phối)',
+      password: goviAdminPass,
       role: 'product_growth',
-      isAdmin: 0,
+      adminLevel: 'admin',
+      provider: 'local',
+    },
+    // === CẤP 3: NHÂN VIÊN 6 PHÒNG BAN GOVI (STAFF) ===
+    {
+      id: 'usr_govi_ketoan',
+      email: 'ketoan@govi.vn',
+      displayName: 'Nguyễn Lan Anh (Kế toán trưởng)',
+      password: staffPass,
+      role: 'ke_toan',
+      adminLevel: 'staff',
       provider: 'local',
     },
     {
-      id: 'usr_ketoan',
-      email: 'ketoan@omniops.local',
-      displayName: 'Kế toán trưởng',
-      password: process.env.DEMO_USER_PASSWORD || 'OmniOps@2026',
-      role: 'ke_toan',
-      isAdmin: 0,
+      id: 'usr_govi_sale_b2b',
+      email: 'sale.b2b@govi.vn',
+      displayName: 'Lê Hoàng Nam (Kinh doanh B2B Dự án)',
+      password: staffPass,
+      role: 'sale',
+      adminLevel: 'staff',
       provider: 'local',
     },
+    {
+      id: 'usr_govi_sale_sr',
+      email: 'sale.showroom@govi.vn',
+      displayName: 'Phạm Thảo Linh (Sale Showroom Nguyễn Khang)',
+      password: staffPass,
+      role: 'sale',
+      adminLevel: 'staff',
+      provider: 'local',
+    },
+    {
+      id: 'usr_govi_kho',
+      email: 'kho.geleximco@govi.vn',
+      displayName: 'Vũ Minh Tuấn (Thủ kho Tổng kho Geleximco)',
+      password: staffPass,
+      role: 'kho',
+      adminLevel: 'staff',
+      provider: 'local',
+    },
+    {
+      id: 'usr_govi_mkt',
+      email: 'marketing@govi.vn',
+      displayName: 'Đỗ Thu Hà (CSKH & Marketing Zalo ZNS)',
+      password: staffPass,
+      role: 'marketing',
+      adminLevel: 'staff',
+      provider: 'local',
+    },
+    {
+      id: 'usr_govi_hcns',
+      email: 'hcns@govi.vn',
+      displayName: 'Bùi Ngọc Mai (HCNS & Quản trị SOP)',
+      password: staffPass,
+      role: 'product_growth',
+      adminLevel: 'staff',
+      provider: 'local',
+    },
+    // Giữ tương thích tài khoản test legacy nếu DB mới tinh
     {
       id: 'usr_sale',
       email: 'sale@omniops.local',
       displayName: 'Nhân viên Sale (Demo RBAC)',
-      password: process.env.DEMO_USER_PASSWORD || 'OmniOps@2026',
+      password: legacyDemoPass,
       role: 'sale',
-      isAdmin: 0,
-      provider: 'local',
-    },
-    {
-      id: 'usr_kho',
-      email: 'kho@omniops.local',
-      displayName: 'Quản lý Kho Vận hành',
-      password: process.env.DEMO_USER_PASSWORD || 'OmniOps@2026',
-      role: 'kho',
-      isAdmin: 0,
+      adminLevel: 'staff',
       provider: 'local',
     },
   ];
 
-  const stmt = db.prepare(
+  const insertStmt = db.prepare(
     `INSERT OR IGNORE INTO users
-     (id, email, display_name, password_hash, role, is_admin, provider, provider_sub, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
+     (id, email, display_name, password_hash, role, is_admin, admin_level, provider, provider_sub, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
   );
 
   for (const u of defaultUsers) {
-    stmt.run(u.id, u.email, u.displayName, hashPassword(u.password), u.role, u.isAdmin, u.provider, now, now);
+    const existingByEmail = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(u.email);
+    if (existingByEmail) continue;
+    const isAdminNum = u.adminLevel === 'superadmin' || u.adminLevel === 'admin' ? 1 : 0;
+    insertStmt.run(
+      u.id,
+      u.email,
+      u.displayName,
+      hashPassword(u.password),
+      u.role,
+      isAdminNum,
+      u.adminLevel,
+      u.provider,
+      now,
+      now
+    );
   }
 }
 
 export function listUsers() {
   ensureUsersSeeded();
   const db = getDb();
-  const rows = db.prepare('SELECT * FROM users ORDER BY is_admin DESC, created_at ASC').all();
+  const rows = db
+    .prepare(
+      `SELECT * FROM users
+       ORDER BY CASE admin_level WHEN 'superadmin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END ASC, created_at ASC`
+    )
+    .all();
   return rows.map(mapUserRow);
 }
 
@@ -136,7 +242,7 @@ export function upsertSsoUser({ email, displayName, provider, providerSub, defau
     throw new Error('SSO không trả về địa chỉ email hợp lệ.');
   }
 
-  const adminWhitelist = String(process.env.SSO_ADMIN_EMAILS || 'quangsicmedia@gmail.com')
+  const superAdminWhitelist = String(process.env.SSO_SUPERADMIN_EMAILS || process.env.SSO_ADMIN_EMAILS || 'quangsicmedia@gmail.com')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -146,117 +252,149 @@ export function upsertSsoUser({ email, displayName, provider, providerSub, defau
   const now = new Date().toISOString();
 
   if (existing) {
-    if (!existing.active) {
-      throw new Error('Tài khoản của bạn đã bị quản trị viên tạm khóa.');
-    }
-    const nextAdmin = existing.is_admin || (adminWhitelist.includes(cleanEmail) ? 1 : 0);
+    if (!existing.active) throw new Error('Tài khoản của bạn đã bị quản trị viên tạm khóa.');
+    const nextLevel = superAdminWhitelist.includes(cleanEmail)
+      ? 'superadmin'
+      : normalizeAdminLevel(existing.admin_level, Boolean(existing.is_admin));
+    const nextAdmin = nextLevel !== 'staff' ? 1 : 0;
     db.prepare(
       `UPDATE users
-       SET display_name = ?, provider = ?, provider_sub = ?, is_admin = ?, updated_at = ?
+       SET display_name = ?, provider = ?, provider_sub = ?, is_admin = ?, admin_level = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       displayName || existing.display_name,
       provider,
       providerSub || existing.provider_sub,
       nextAdmin,
+      nextLevel,
       now,
       existing.id
     );
     return findUserById(existing.id);
   }
 
-  const isAdmin = adminWhitelist.includes(cleanEmail) ? 1 : 0;
+  const adminLevel = superAdminWhitelist.includes(cleanEmail) ? 'superadmin' : 'staff';
+  const isAdmin = adminLevel !== 'staff' ? 1 : 0;
   const role = isAdmin ? 'bgd' : VALID_ROLES.has(defaultRole) ? defaultRole : 'sale';
   const id = `usr_${provider}_${crypto.randomBytes(6).toString('hex')}`;
 
   db.prepare(
     `INSERT INTO users
-     (id, email, display_name, password_hash, role, is_admin, provider, provider_sub, active, created_at, updated_at)
-     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 1, ?, ?)`
-  ).run(id, cleanEmail, displayName || cleanEmail.split('@')[0], role, isAdmin, provider, providerSub || null, now, now);
+     (id, email, display_name, password_hash, role, is_admin, admin_level, provider, provider_sub, active, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, ?, ?)`
+  ).run(id, cleanEmail, displayName || cleanEmail.split('@')[0], role, isAdmin, adminLevel, provider, providerSub || null, now, now);
 
   return findUserById(id);
 }
 
-/** Admin tạo tài khoản mới */
-export function createUser({ email, displayName, password, role = 'sale', isAdmin = false, provider = 'local' }) {
+/** Tạo tài khoản mới (kiểm soát chống leo thang quyền: chỉ SuperAdmin được tạo Admin/SuperAdmin) */
+export function createUser(
+  { email, displayName, password, role = 'sale', isAdmin = false, adminLevel, provider = 'local' },
+  actor = { isSuperAdmin: true }
+) {
   ensureUsersSeeded();
   const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) {
-    throw new Error('Email tài khoản không hợp lệ.');
-  }
-  if (!VALID_ROLES.has(role)) {
-    throw new Error(`Vai trò RBAC không hợp lệ: ${role}`);
-  }
-  if (findUserByEmail(cleanEmail)) {
-    throw new Error(`Email ${cleanEmail} đã tồn tại trong hệ thống.`);
-  }
+  if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Email tài khoản không hợp lệ.');
+  if (!VALID_ROLES.has(role)) throw new Error(`Vai trò RBAC không hợp lệ: ${role}`);
+  if (findUserByEmail(cleanEmail)) throw new Error(`Email ${cleanEmail} đã tồn tại trong hệ thống.`);
   if (provider === 'local' && String(password || '').length < 6) {
     throw new Error('Mật khẩu tài khoản nội bộ cần tối thiểu 6 ký tự.');
+  }
+
+  const targetLevel = normalizeAdminLevel(adminLevel, Boolean(isAdmin));
+  if (targetLevel !== 'staff' && !actor?.isSuperAdmin) {
+    throw new Error('Từ chối phân quyền: Chỉ SuperAdmin mới có quyền tạo tài khoản cấp Admin hoặc SuperAdmin.');
   }
 
   const db = getDb();
   const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
   const now = new Date().toISOString();
   const pwHash = password ? hashPassword(password) : null;
+  const isAdminNum = targetLevel !== 'staff' ? 1 : 0;
 
   db.prepare(
     `INSERT INTO users
-     (id, email, display_name, password_hash, role, is_admin, provider, provider_sub, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
-  ).run(id, cleanEmail, String(displayName || cleanEmail.split('@')[0]).trim(), pwHash, role, isAdmin ? 1 : 0, provider, now, now);
+     (id, email, display_name, password_hash, role, is_admin, admin_level, provider, provider_sub, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
+  ).run(id, cleanEmail, String(displayName || cleanEmail.split('@')[0]).trim(), pwHash, role, isAdminNum, targetLevel, provider, now, now);
 
   return findUserById(id);
 }
 
-/** Admin cập nhật vai trò, quyền Admin, mật khẩu hoặc trạng thái hoạt động */
-export function updateUser(id, patch = {}) {
+/** Cập nhật tài khoản (Admin thường chỉ được chỉnh sửa tài khoản Nhân viên STAFF) */
+export function updateUser(id, patch = {}, actor = { isSuperAdmin: true }) {
   ensureUsersSeeded();
   const existing = findUserById(id);
   if (!existing) throw new Error('Không tìm thấy tài khoản cần cập nhật.');
+
+  if (existing.adminLevel !== 'staff' && !actor?.isSuperAdmin) {
+    throw new Error('Từ chối phân quyền: Admin thường không được phép chỉnh sửa tài khoản Admin hoặc SuperAdmin.');
+  }
 
   const db = getDb();
   const nextRole = patch.role !== undefined ? String(patch.role).toLowerCase() : existing.role;
   if (!VALID_ROLES.has(nextRole)) throw new Error(`Vai trò RBAC không hợp lệ: ${nextRole}`);
 
-  const nextAdmin = patch.isAdmin !== undefined ? Boolean(patch.isAdmin) : existing.isAdmin;
+  const nextLevel =
+    patch.adminLevel !== undefined
+      ? normalizeAdminLevel(patch.adminLevel, false)
+      : patch.isAdmin !== undefined
+        ? patch.isAdmin
+          ? existing.adminLevel === 'superadmin'
+            ? 'superadmin'
+            : 'admin'
+          : 'staff'
+        : existing.adminLevel;
+
+  if (nextLevel !== existing.adminLevel && !actor?.isSuperAdmin) {
+    throw new Error('Từ chối phân quyền: Chỉ SuperAdmin mới được cấp hoặc thu hồi quyền Admin / SuperAdmin.');
+  }
+
+  const nextAdmin = nextLevel !== 'staff';
   const nextActive = patch.active !== undefined ? Boolean(patch.active) : existing.active;
 
-  // Bảo vệ: luôn giữ ít nhất 1 tài khoản Admin đang hoạt động
-  if (existing.isAdmin && (!nextAdmin || !nextActive)) {
-    const activeAdmins = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_admin = 1 AND active = 1').get()?.c || 0;
-    if (activeAdmins <= 1) {
-      throw new Error('Không thể tước quyền hoặc khóa tài khoản Admin hoạt động cuối cùng.');
+  // Bảo vệ tuyệt đối: luôn giữ ít nhất 1 SuperAdmin đang hoạt động
+  if (existing.adminLevel === 'superadmin' && (nextLevel !== 'superadmin' || !nextActive)) {
+    const activeSuper =
+      db.prepare("SELECT COUNT(*) AS c FROM users WHERE admin_level = 'superadmin' AND active = 1").get()?.c || 0;
+    if (activeSuper <= 1) {
+      throw new Error('Không thể tước quyền hoặc khóa tài khoản SuperAdmin hoạt động cuối cùng.');
     }
   }
 
-  const nextName = patch.displayName !== undefined ? String(patch.displayName).trim() || existing.displayName : existing.displayName;
+  const nextName =
+    patch.displayName !== undefined ? String(patch.displayName).trim() || existing.displayName : existing.displayName;
   const now = new Date().toISOString();
 
   if (patch.password && String(patch.password).length >= 6) {
     db.prepare(
-      `UPDATE users SET display_name = ?, role = ?, is_admin = ?, active = ?, password_hash = ?, updated_at = ? WHERE id = ?`
-    ).run(nextName, nextRole, nextAdmin ? 1 : 0, nextActive ? 1 : 0, hashPassword(patch.password), now, id);
+      `UPDATE users SET display_name = ?, role = ?, is_admin = ?, admin_level = ?, active = ?, password_hash = ?, updated_at = ? WHERE id = ?`
+    ).run(nextName, nextRole, nextAdmin ? 1 : 0, nextLevel, nextActive ? 1 : 0, hashPassword(patch.password), now, id);
   } else {
     db.prepare(
-      `UPDATE users SET display_name = ?, role = ?, is_admin = ?, active = ?, updated_at = ? WHERE id = ?`
-    ).run(nextName, nextRole, nextAdmin ? 1 : 0, nextActive ? 1 : 0, now, id);
+      `UPDATE users SET display_name = ?, role = ?, is_admin = ?, admin_level = ?, active = ?, updated_at = ? WHERE id = ?`
+    ).run(nextName, nextRole, nextAdmin ? 1 : 0, nextLevel, nextActive ? 1 : 0, now, id);
   }
 
   return findUserById(id);
 }
 
-/** Admin xóa tài khoản (chặn xóa Admin cuối cùng) */
-export function deleteUser(id) {
+/** Xóa tài khoản (Admin thường chỉ xóa được STAFF; chặn xóa SuperAdmin cuối cùng) */
+export function deleteUser(id, actor = { isSuperAdmin: true }) {
   ensureUsersSeeded();
   const existing = findUserById(id);
   if (!existing) throw new Error('Không tìm thấy tài khoản cần xóa.');
 
+  if (existing.adminLevel !== 'staff' && !actor?.isSuperAdmin) {
+    throw new Error('Từ chối phân quyền: Chỉ SuperAdmin mới có quyền xóa tài khoản cấp Admin hoặc SuperAdmin.');
+  }
+
   const db = getDb();
-  if (existing.isAdmin) {
-    const activeAdmins = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_admin = 1 AND active = 1').get()?.c || 0;
-    if (activeAdmins <= 1) {
-      throw new Error('Không thể xóa tài khoản Admin hoạt động cuối cùng.');
+  if (existing.adminLevel === 'superadmin') {
+    const activeSuper =
+      db.prepare("SELECT COUNT(*) AS c FROM users WHERE admin_level = 'superadmin' AND active = 1").get()?.c || 0;
+    if (activeSuper <= 1) {
+      throw new Error('Không thể xóa tài khoản SuperAdmin hoạt động cuối cùng.');
     }
   }
   db.prepare('DELETE FROM users WHERE id = ?').run(id);

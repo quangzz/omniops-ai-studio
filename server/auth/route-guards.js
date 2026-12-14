@@ -128,6 +128,27 @@ export function requireRoleAccess(allowedRoles = ['bgd'], actionLabel = 'thao t�
   };
 }
 
+/** Chỉ cho phép SuperAdmin (hoặc demo_role bgd khi mở chế độ Demo Switch); chặn tuyệt đối Admin thường & Nhân viên */
+export function requireSuperAdminOrDemoBgd(actionLabel = 'cấu hình hạ tầng lõi') {
+  return (req, res, next) => {
+    const auth = req.auth;
+    if (!auth) {
+      return res.status(401).json({ ok: false, message: `Cần xác thực SuperAdmin để thực hiện ${actionLabel}.` });
+    }
+    if (auth.isSuperAdmin || auth.adminLevel === 'superadmin') {
+      return next();
+    }
+    if (isDemoRoleSwitchAllowed() && auth.tokenType === 'demo_role' && auth.role === 'bgd') {
+      return next();
+    }
+    return res.status(403).json({
+      ok: false,
+      rbacBlocked: true,
+      message: `Từ chối phân quyền: Chỉ SuperAdmin mới có quyền thực hiện ${actionLabel} (cấp hiện tại: ${String(auth.adminLevel || 'staff').toUpperCase()}).`,
+    });
+  };
+}
+
 /** Xác thực Inbound Webhook bằng Secret trực tiếp hoặc chữ ký HMAC-SHA256 */
 export function verifyInboundWebhook(req, configuredSecret = '') {
   const secret = String(configuredSecret || process.env.WEBHOOK_SIGNING_SECRET || '').trim();
