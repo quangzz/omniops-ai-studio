@@ -98,7 +98,7 @@ export function AdminPanelView({
   }
 
   return (
-    <div className="min-h-screen bg-[#090e1a] text-slate-100">
+    <div className="omni-content-surface min-h-screen bg-[#090e1a] text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/95 px-5 py-4 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -113,8 +113,12 @@ export function AdminPanelView({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-extrabold text-white">Bảng Điều Chỉnh Hệ Thống (/admin)</h1>
-                <Badge tone={unlocked ? 'success' : 'warning'}>
-                  {unlocked ? (authUser?.isAdmin ? `JWT Admin: ${authUser.email}` : 'Admin Unlocked') : 'Đang khóa'}
+                <Badge tone={unlocked ? (authUser?.isSuperAdmin ? 'warning' : 'success') : 'warning'}>
+                  {unlocked
+                    ? authUser?.isAdmin
+                      ? `${authUser.isSuperAdmin ? 'SuperAdmin' : 'Admin'}: ${authUser.email}`
+                      : 'Admin Unlocked'
+                    : 'Đang khóa'}
                 </Badge>
               </div>
               <p className="text-xs text-slate-400">
@@ -180,7 +184,7 @@ export function AdminPanelView({
                   onClick={() => setActiveSubTab(id)}
                   className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition ${
                     activeSubTab === id
-                      ? 'border-indigo-500 bg-indigo-600/25 text-white'
+                      ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
                       : 'border-slate-800 bg-slate-900/75 text-slate-400 hover:border-slate-700 hover:text-slate-100'
                   }`}
                 >

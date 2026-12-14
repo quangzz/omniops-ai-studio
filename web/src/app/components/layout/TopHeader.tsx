@@ -161,8 +161,26 @@ export function TopHeader({
           <span className="hidden sm:inline">Trợ lý AI</span>
         </button>
 
-        {/* 5. Menu hành động gom gọn (Xuất CSV, Email, SSO, Link, Admin) */}
-        <div className="relative">
+        {/* 5. Huy hiệu tài khoản đang đăng nhập (hiện rõ SuperAdmin / Admin / Nhân viên) & Menu hành động */}
+        <div className="relative flex items-center gap-1.5">
+          {authUser && (
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              title={`${authUser.displayName} (${authUser.email})`}
+              className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition sm:inline-flex ${
+                authUser.isSuperAdmin
+                  ? isDark ? 'border-amber-500/40 bg-amber-950/35 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-800'
+                  : authUser.isAdmin
+                    ? isDark ? 'border-indigo-500/40 bg-indigo-950/35 text-indigo-300' : 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                    : isDark ? 'border-slate-700 bg-slate-900 text-slate-200' : 'border-slate-200 bg-slate-50 text-slate-700'
+              }`}
+            >
+              <UserCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[96px] truncate">{authUser.displayName.split('(')[0].trim()}</span>
+              <span className="rounded px-1 py-0.5 text-[10px] font-bold opacity-90">{authBadgeText}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
@@ -208,13 +226,8 @@ export function TopHeader({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenLoginModal();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
-                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                    }`}
+                    onClick={() => { setMenuOpen(false); onOpenLoginModal(); }}
+                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
                   >
                     <LogIn className="h-3.5 w-3.5 text-indigo-500" />
                     Đăng nhập SSO / Nhân viên
@@ -223,13 +236,8 @@ export function TopHeader({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onQuickExportCsv();
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
-                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                  }`}
+                  onClick={() => { setMenuOpen(false); onQuickExportCsv(); }}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
                 >
                   <Download className="h-3.5 w-3.5 text-emerald-500" />
                   Xuất báo cáo Excel (CSV)
@@ -237,13 +245,8 @@ export function TopHeader({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenEmailModal();
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
-                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                  }`}
+                  onClick={() => { setMenuOpen(false); onOpenEmailModal(); }}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
                 >
                   <Mail className="h-3.5 w-3.5 text-indigo-500" />
                   Gửi báo cáo qua Email
@@ -252,9 +255,7 @@ export function TopHeader({
                 <button
                   type="button"
                   onClick={handleCopyShareLink}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
-                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                  }`}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
                 >
                   {linkCopied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Link2 className="h-3.5 w-3.5 text-slate-400" />}
                   {linkCopied ? 'Đã sao chép liên kết!' : 'Sao chép link màn hình này'}
@@ -264,13 +265,8 @@ export function TopHeader({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenAdmin();
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
-                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                  }`}
+                  onClick={() => { setMenuOpen(false); onOpenAdmin(); }}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
                 >
                   <Settings className="h-3.5 w-3.5 text-slate-400" />
                   Quản trị hệ thống (/admin)

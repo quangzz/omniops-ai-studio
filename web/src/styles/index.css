@@ -33,15 +33,20 @@ body {
 }
 
 /* ===== LIGHT MODE TOÀN DIỆN: phủ 100% mọi opacity (/15../95) và gradient tối, tuyệt đối không bị chữ đen nền đen ===== */
-html[data-theme="light"] .omni-content-surface [class*="bg-slate-950"] {
+html[data-theme="light"] .omni-content-surface[class*="bg-slate-950"],
+html[data-theme="light"] .omni-content-surface[class*="bg-[#090e1a]"],
+html[data-theme="light"] .omni-content-surface [class*="bg-slate-950"],
+html[data-theme="light"] .omni-content-surface [class*="bg-[#090e1a]"] {
   background-color: #f8fafc !important;
 }
 
+html[data-theme="light"] .omni-content-surface[class*="bg-slate-900"],
 html[data-theme="light"] .omni-content-surface [class*="bg-slate-900"] {
   background-color: #ffffff !important;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
+html[data-theme="light"] .omni-content-surface[class*="bg-slate-800"],
 html[data-theme="light"] .omni-content-surface [class*="bg-slate-800"] {
   background-color: #f1f5f9 !important;
 }
@@ -75,6 +80,8 @@ html[data-theme="light"] .omni-content-surface [class*="from-slate-950"] {
   background-color: #ffffff !important;
 }
 
+html[data-theme="light"] .omni-content-surface[class*="border-slate-800"],
+html[data-theme="light"] .omni-content-surface[class*="border-slate-700"],
 html[data-theme="light"] .omni-content-surface [class*="border-slate-800"],
 html[data-theme="light"] .omni-content-surface [class*="border-slate-700"] {
   border-color: #e2e8f0 !important;
