@@ -87,7 +87,7 @@ def run_phase3_tests():
 
     try:
         health = wait_ready(proc, log_path)
-        assert health["version"] == "4.2.0"
+        assert health["version"] in ("4.2.0", "5.0.0")
 
         def login(email, pw):
             st, body = req("POST", "/api/auth/login", {"email": email, "password": pw})

@@ -14,6 +14,12 @@ import {
 } from './deterministic-engine.js';
 import { REPORTS_DIR } from './data-store.js';
 import { buildAiInventorySnapshot } from './erp/erp-order-sync.js';
+import {
+  callLocalChatCompletion,
+  classifyPromptSecurity,
+  getLocalAiOverview,
+  getLocalAiPolicy,
+} from './ai/local-ai-router.js';
 
 const N8N_BASE_URL = process.env.N8N_BASE_URL || 'http://127.0.0.1:5678';
 const N8N_STUDIO_WEBHOOK = `${N8N_BASE_URL}/webhook/multi-agent-studio`;
@@ -244,7 +250,122 @@ function buildResilientFallbackResult({ jobId, mode, userRole, prompt, dataset, 
   };
 }
 
-/** Gọi LIVE n8n Multi-Agent Webhook và tự động chuyển Fallback an toàn nếu gặp lỗi mạng/503 */
+/** Chạy Multi-Agent trực tiếp qua Cụm Máy chủ AI Local văn phòng kèm bộ tính toán Code chuẩn xác 100% */
+async function tryExecuteViaLocalLanAi({
+  jobId,
+  mode,
+  executionMode,
+  userRole,
+  prompt,
+  dataset,
+  today,
+  logger,
+  customSystemDirectives,
+  securityLevel,
+}) {
+  const overview = getLocalAiOverview();
+  const onlineNode = overview.nodes.find((n) => n.enabled && n.lastStatus === 'ONLINE');
+  if (!onlineNode) return null;
+
+  const baseResult = buildResilientFallbackResult({
+    jobId,
+    mode,
+    userRole,
+    prompt,
+    dataset,
+    today,
+    reason: 'local_lan_synthesis',
+  });
+
+  // Nếu bị chặn RBAC ở tầng Code -> dừng ngay, không gửi dữ liệu mật vào LLM
+  if (baseResult.rbac_blocked) {
+    return {
+      ...baseResult,
+      engine: 'local_lan_ai',
+      fallbackReason: undefined,
+    };
+  }
+
+  const tier = executionMode === 'strict' || securityLevel === 'SECRET' ? 'reasoning' : 'fast';
+  const erpSnap = buildAiInventorySnapshot(userRole);
+  const compactFacts = {
+    today,
+    userRole,
+    securityLevel,
+    ordersSummary: baseResult.summary,
+    lowStockCount: erpSnap.canh_bao_sap_het_hang.length,
+    lowStockSample: erpSnap.canh_bao_sap_het_hang.slice(0, 5),
+    comboCapacity: erpSnap.nang_luc_lap_combo_bom.slice(0, 5),
+    pendingReturns: erpSnap.don_hoan_cho_nhap_kho_24h.length,
+  };
+
+  logger.appendLog('INFO', 'local-ai-router', `Định tuyến suy luận sang Máy chủ AI Local LAN (${tier})`, {
+    securityLevel,
+    onlineNode: onlineNode.nodeId,
+  });
+
+  const localRes = await callLocalChatCompletion({
+    tier,
+    securityLevel,
+    messages: [
+      {
+        role: 'system',
+        content: [
+          'Bạn là Hệ thống Multi-Agent Điều hành Doanh nghiệp chạy 100% trên máy chủ AI Local nội bộ tại văn phòng.',
+          'Trả lời bằng tiếng Việt rõ ràng, chia mục Markdown sạch đẹp, tuyệt đối không bịa số liệu ngoài dữ liệu định lượng được cung cấp.',
+          customSystemDirectives ? `Chỉ thị quản trị: ${customSystemDirectives}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      },
+      {
+        role: 'user',
+        content: `Yêu cầu của vai trò [${userRole}]: ${prompt}\n\nDữ liệu định lượng đã kiểm toán từ ERP:\n${JSON.stringify(compactFacts, null, 2)}\n\nBảng chi tiết tham chiếu:\n${baseResult.ai_output.slice(0, 2600)}`,
+      },
+    ],
+    maxTokens: 1100,
+  });
+
+  if (!localRes.ok) return null;
+
+  logger.recordLlmCall({
+    provider: localRes.provider,
+    model: localRes.model,
+    fallbackUsed: false,
+    latencyMs: localRes.latencyMs,
+    estimatedTokens: (localRes.usage?.promptTokens || 0) + (localRes.usage?.completionTokens || 0) || 1200,
+    estimatedCostUsd: 0,
+    agentSteps: baseResult.agent_trace.length + 1,
+  });
+
+  return {
+    ...baseResult,
+    engine: 'local_lan_ai',
+    fallbackReason: undefined,
+    localAiMeta: {
+      nodeId: localRes.nodeId,
+      nodeName: localRes.nodeName,
+      model: localRes.model,
+      protocol: localRes.protocol,
+      latencyMs: localRes.latencyMs,
+      securityLevel,
+    },
+    ai_output: `${localRes.content}\n\n---\n> 🖥️ *Xử lý 100% nội bộ qua **${localRes.nodeName}** (\`${localRes.model}\` · ${localRes.latencyMs}ms · Bảo mật \`${securityLevel}\` — Không gửi dữ liệu ra Internet).*`,
+    agent_trace: [
+      ...baseResult.agent_trace,
+      {
+        step: baseResult.agent_trace.length + 1,
+        agent: 'Local_LAN_AI_Router',
+        input: `Tổng hợp câu trả lời trên GPU văn phòng [${localRes.model}] (Mức bảo mật: ${securityLevel})`,
+        outputPreview: `Hoàn tất trong ${localRes.latencyMs}ms · 0% dữ liệu rời mạng LAN.`,
+        status: 'SUCCESS',
+        rbacBlocked: false,
+      },
+    ],
+  };
+}
+
+/** Gọi Local LAN AI (ưu tiên) -> LIVE n8n Multi-Agent Webhook -> Resilient Fallback an toàn tuyệt đối */
 export async function executeMultiAgentViaN8n({
   jobId,
   mode,
@@ -257,11 +378,33 @@ export async function executeMultiAgentViaN8n({
   timeoutSec = 90,
 }) {
   const today = new Date().toISOString().slice(0, 10);
+  const securityLevel = classifyPromptSecurity(prompt, userRole);
+  const localPolicy = getLocalAiPolicy();
+
+  // Nhánh 1: Ưu tiên Cụm Máy chủ AI Local tại văn phòng nếu đang trực tuyến
+  if (localPolicy.preferLocalFirst) {
+    const localResult = await tryExecuteViaLocalLanAi({
+      jobId,
+      mode,
+      executionMode,
+      userRole,
+      prompt,
+      dataset,
+      today,
+      logger,
+      customSystemDirectives,
+      securityLevel,
+    });
+    if (localResult) return localResult;
+  }
+
   const payload = {
     jobId,
     mode,
     executionMode,
     userRole,
+    securityLevel,
+    localAiPolicy: localPolicy,
     prompt,
     customSystemDirectives,
     today,

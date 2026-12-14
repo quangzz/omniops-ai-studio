@@ -2,17 +2,25 @@
 
 export type StudioMode = 'ops' | 'growth';
 export type ExecutionMode = 'fast' | 'strict';
+export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'bgd' | 'product_growth' | 'ke_toan' | 'marketing' | 'sale' | 'kho';
 export type NavTab =
+  | 'dashboard'
+  | 'dept_sales'
+  | 'erp_inventory'
+  | 'dept_procurement'
+  | 'erp_finance'
+  | 'dept_cskh'
+  | 'automation'
+  | 'integrations'
+  | 'local_ai'
+  | 'analytics'
   | 'command'
   | 'amis_bridge'
-  | 'erp_inventory'
   | 'erp_operations'
-  | 'erp_finance'
   | 'data'
   | 'growth'
   | 'connectors'
-  | 'analytics'
   | 'architecture';
 
 export interface ReconciledOrder {
@@ -155,8 +163,16 @@ export interface AgentTraceStep {
 
 export interface AgentRunResult {
   ok: boolean;
-  engine: 'n8n_live_multi_agent' | 'resilient_fallback';
+  engine: 'n8n_live_multi_agent' | 'resilient_fallback' | 'local_lan_ai';
   fallbackReason?: string;
+  localAiMeta?: {
+    nodeId: string;
+    nodeName: string;
+    model: string;
+    protocol: string;
+    latencyMs: number;
+    securityLevel: string;
+  };
   jobId: string;
   mode: StudioMode;
   executionMode?: ExecutionMode;
@@ -196,6 +212,8 @@ export interface HealthResponse {
     latencyMs: number;
     error?: string;
   };
+  localAi?: LocalAiSummary;
+  automation?: AutomationSummary;
   storage?: {
     engine: string;
     journalMode: string;
@@ -871,4 +889,142 @@ export interface AmisCustomerAskResponse {
   piiMasked?: boolean;
   viewerRole: string;
   answerMarkdown: string;
+}
+
+// === v5.0: Cụm Máy chủ AI Local Văn phòng (On-Premise LAN AI Hub) ===
+export interface LocalAiNode {
+  nodeId: string;
+  name: string;
+  protocol: 'ollama' | 'openai_compatible';
+  baseUrl: string;
+  apiKeyMasked: string;
+  hasApiKey: boolean;
+  tier: 'fast' | 'reasoning' | 'embedding' | 'general';
+  defaultModel: string;
+  embeddingModel: string;
+  location: string;
+  gpuSpec: string;
+  enabled: boolean;
+  priority: number;
+  lastStatus: 'ONLINE' | 'OFFLINE' | 'UNCHECKED';
+  lastLatencyMs: number;
+  discoveredModels: string[];
+  lastMessage: string;
+  lastCheckedAt: string | null;
+  updatedAt: string;
+}
+
+export interface LocalAiPolicy {
+  preferLocalFirst: boolean;
+  airGappedStrict: boolean;
+  allowCloudFallbackForPublic: boolean;
+  maxConcurrency: number;
+  requestTimeoutSec: number;
+  fastNodeId: string;
+  reasoningNodeId: string;
+  embeddingNodeId: string;
+  piiMaskingBeforeExternal: boolean;
+}
+
+export interface LocalAiSummary {
+  totalNodes: number;
+  enabledNodes: number;
+  onlineNodes: number;
+  airGappedStrict: boolean;
+  preferLocalFirst: boolean;
+  activeInFlight: number;
+  queuedWaiters: number;
+  maxConcurrency: number;
+  totalLocalCalls: number;
+  totalLocalSuccess: number;
+  totalCloudBlockedByAirGap: number;
+  lastLatencyMs: number;
+  avgLatencyMs: number;
+}
+
+export interface LocalAiOverview {
+  ok: boolean;
+  summary: LocalAiSummary;
+  policy: LocalAiPolicy;
+  nodes: LocalAiNode[];
+}
+
+export interface LocalAiTestResponse {
+  ok: boolean;
+  mode: string;
+  nodeId: string;
+  model: string;
+  provider: string;
+  latencyMs: number;
+  blockedCloudByAirGap?: boolean;
+  warning?: string;
+  content: string;
+  overview: LocalAiOverview;
+}
+
+// === v5.0: Hệ thống Tự động hóa 6 Phòng ban & Event Bus ===
+export interface AutomationDepartmentStat {
+  id: string;
+  label: string;
+  shortLabel: string;
+  totalPlaybooks: number;
+  activePlaybooks: number;
+  totalRuns: number;
+}
+
+export interface AutomationPlaybook {
+  id: string;
+  code: string;
+  department: string;
+  departmentLabel: string;
+  name: string;
+  description: string;
+  triggerType: 'EVENT' | 'CRON' | 'MANUAL';
+  triggerSpec: string;
+  eventTopic: string;
+  aiTier: 'fast' | 'reasoning' | 'none';
+  securityLevel: 'PUBLIC' | 'INTERNAL' | 'SECRET';
+  channels: string[];
+  enabled: boolean;
+  runCount: number;
+  lastRunAt: string | null;
+  lastStatus: string;
+  lastSummary: string;
+  updatedAt: string;
+}
+
+export interface AutomationRunItem {
+  runId: string;
+  playbookId: string;
+  playbookCode: string;
+  department: string;
+  triggerSource: string;
+  status: string;
+  durationMs: number;
+  aiEngine: string;
+  summary: string;
+  output: {
+    headline?: string;
+    aiSummary?: string;
+    metrics?: Record<string, number>;
+    actions?: string[];
+    channelsNotified?: string[];
+  };
+  createdAt: string;
+}
+
+export interface AutomationSummary {
+  totalPlaybooks: number;
+  activePlaybooks: number;
+  secretAirGappedCount: number;
+  totalRuns: number;
+  departmentsCovered: number;
+}
+
+export interface AutomationOverview {
+  ok: boolean;
+  summary: AutomationSummary;
+  departments: AutomationDepartmentStat[];
+  playbooks: AutomationPlaybook[];
+  recentRuns: AutomationRunItem[];
 }

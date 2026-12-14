@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Bot, Loader2, Share2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import type {
   AdminConfigResponse,
   AgentRunResult,
@@ -9,96 +9,106 @@ import type {
   HealthResponse,
   NavTab,
   StudioMode,
+  ThemeMode,
   UserRole,
 } from './types/studio';
 import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
-import { Sidebar, type UiDensity } from './components/layout/Sidebar';
+import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
-import { CommandStudioView } from './components/features/CommandStudioView';
+import { WorkspaceDashboardView } from './components/features/WorkspaceDashboardView';
+import { AiCopilotDrawer } from './components/features/AiCopilotDrawer';
 import { EmailReportModal } from './components/features/EmailReportModal';
 import { AuthLoginModal } from './components/features/AuthLoginModal';
 
-// Áp dụng Code-Splitting (React.lazy) cho các phân hệ để tốc độ mở link lần đầu cực nhanh
-const AmisNoApiBridgeView = lazy(() =>
-  import('./components/features/amis/AmisNoApiBridgeView').then((m) => ({ default: m.AmisNoApiBridgeView }))
-);
-const DataWorkspaceView = lazy(() =>
-  import('./components/features/DataWorkspaceView').then((m) => ({ default: m.DataWorkspaceView }))
-);
+// Code-Splitting cho từng phân hệ phòng ban & hạ tầng giúp mở trang cực nhanh
 const ErpInventoryView = lazy(() =>
   import('./components/features/erp/ErpInventoryView').then((m) => ({ default: m.ErpInventoryView }))
 );
 const ErpOperationsView = lazy(() =>
   import('./components/features/erp/ErpOperationsView').then((m) => ({ default: m.ErpOperationsView }))
 );
-const ErpFinanceView = lazy(() =>
-  import('./components/features/erp/ErpFinanceView').then((m) => ({ default: m.ErpFinanceView }))
+const FinanceDepartmentView = lazy(() =>
+  import('./components/features/DepartmentViews').then((m) => ({ default: m.FinanceDepartmentView }))
 );
-const GrowthStudioView = lazy(() =>
-  import('./components/features/GrowthStudioView').then((m) => ({ default: m.GrowthStudioView }))
+const CskhMarketingView = lazy(() =>
+  import('./components/features/DepartmentViews').then((m) => ({ default: m.CskhMarketingView }))
 );
-const ConnectorsView = lazy(() =>
-  import('./components/features/ConnectorsView').then((m) => ({ default: m.ConnectorsView }))
+const AutomationHubView = lazy(() =>
+  import('./components/features/AutomationHubView').then((m) => ({ default: m.AutomationHubView }))
+);
+const IntegrationHubView = lazy(() =>
+  import('./components/features/IntegrationHubView').then((m) => ({ default: m.IntegrationHubView }))
+);
+const LocalAiHubView = lazy(() =>
+  import('./components/features/LocalAiHubView').then((m) => ({ default: m.LocalAiHubView }))
 );
 const AnalyticsJobsView = lazy(() =>
   import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView }))
 );
-const ArchitectureView = lazy(() =>
-  import('./components/features/ArchitectureView').then((m) => ({ default: m.ArchitectureView }))
+const CommandStudioView = lazy(() =>
+  import('./components/features/CommandStudioView').then((m) => ({ default: m.CommandStudioView }))
 );
 const AdminPanelView = lazy(() =>
   import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
 );
 
-const VALID_TABS: NavTab[] = [
-  'amis_bridge',
-  'command',
-  'erp_inventory',
-  'erp_operations',
-  'erp_finance',
-  'data',
-  'growth',
-  'connectors',
-  'analytics',
-  'architecture',
-];
+const LEGACY_TAB_MAP: Record<string, NavTab> = {
+  amis_bridge: 'integrations',
+  connectors: 'integrations',
+  architecture: 'local_ai',
+  erp_operations: 'dept_sales',
+  growth: 'dept_cskh',
+  data: 'erp_finance',
+};
 
-const SIMPLE_TABS: NavTab[] = ['amis_bridge', 'command', 'erp_inventory', 'growth'];
+const CANONICAL_TABS: NavTab[] = [
+  'dashboard',
+  'dept_sales',
+  'erp_inventory',
+  'dept_procurement',
+  'erp_finance',
+  'dept_cskh',
+  'automation',
+  'integrations',
+  'local_ai',
+  'analytics',
+  'command',
+];
 
 function TabLoader() {
   return (
     <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
-      <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-      Đang tải giao diện dùng thử...
+      <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+      Đang tải không gian làm việc...
     </div>
   );
 }
 
 function checkIsAdminPath(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.pathname.toLowerCase().startsWith('/admin');
+  return typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/admin');
 }
 
 function readInitialTab(): NavTab {
-  if (typeof window === 'undefined') return 'amis_bridge';
-  const raw = new URLSearchParams(window.location.search).get('tab') as NavTab | null;
-  if (raw && VALID_TABS.includes(raw)) return raw;
-  return 'amis_bridge';
+  if (typeof window === 'undefined') return 'dashboard';
+  const raw = new URLSearchParams(window.location.search).get('tab') || '';
+  if (LEGACY_TAB_MAP[raw]) return LEGACY_TAB_MAP[raw];
+  if (CANONICAL_TABS.includes(raw as NavTab)) return raw as NavTab;
+  return 'dashboard';
 }
 
-function readInitialDensity(initialTab: NavTab): UiDensity {
-  if (typeof window === 'undefined') return 'simple';
-  const viewParam = new URLSearchParams(window.location.search).get('view');
-  if (viewParam === 'full' || !SIMPLE_TABS.includes(initialTab)) return 'full';
-  return 'simple';
+function readInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'light';
+  const saved = window.localStorage.getItem('omniops_theme');
+  return saved === 'dark' ? 'dark' : 'light';
 }
 
-/** Thành phần gốc điều phối toàn bộ giao diện Dùng thử Trực quan & Chuyên sâu OmniOps AI Studio */
+/** Thành phần gốc OmniOps v5.0: Giao diện 3 tầng gọn sạch theo Phòng ban + Light/Dark Mode + AI Copilot Drawer */
 export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminPath());
   const [activeTab, setActiveTab] = useState<NavTab>(() => readInitialTab());
-  const [uiDensity, setUiDensity] = useState<UiDensity>(() => readInitialDensity(readInitialTab()));
+  const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme());
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [mode, setMode] = useState<StudioMode>('ops');
   const [executionMode, setExecutionMode] = useState<ExecutionMode>('fast');
   const [userRole, setUserRole] = useState<UserRole>('bgd');
@@ -111,6 +121,12 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState('');
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  // Áp dụng thuộc tính data-theme lên <html> và lưu lựa chọn Sáng/Tối
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem('omniops_theme', theme);
+  }, [theme]);
 
   const navigateRoute = useCallback((toAdmin: boolean) => {
     const nextPath = toAdmin ? '/admin' : '/';
@@ -140,14 +156,12 @@ export function App() {
       setDataset(d);
       if (cfg) {
         setAdminConfig(cfg);
-        if (cfg.settings?.defaultExecutionMode) {
-          setExecutionMode(cfg.settings.defaultExecutionMode);
-        }
+        if (cfg.settings?.defaultExecutionMode) setExecutionMode(cfg.settings.defaultExecutionMode);
       }
       setErrorMsg('');
     } catch (err) {
       console.error('[DEBUG][App] Lỗi tải trạng thái hệ thống:', err);
-      setErrorMsg('Đang kết nối tới máy chủ Demo. Vui lòng đợi vài giây rồi tải lại trang.');
+      setErrorMsg('Đang kết nối tới máy chủ hệ thống. Vui lòng thử tải lại sau giây lát.');
     }
   }, []);
 
@@ -173,16 +187,15 @@ export function App() {
     };
   }, [loadWorkspaceData]);
 
-  const handleAuthenticated = useCallback((user: AuthUser) => {
-    setAuthUser(user);
-    setUserRole(user.role);
-  }, []);
-
-  const handleLogout = useCallback(async () => {
-    await apiClient.logout();
-    setAuthUser(null);
-    await apiClient.issueRoleSession('bgd').catch(() => {});
-    setUserRole('bgd');
+  const handleTabChange = useCallback((nextTab: NavTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined' && !checkIsAdminPath()) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', nextTab);
+      url.searchParams.delete('view');
+      window.history.replaceState({}, '', url.toString());
+    }
+    void apiClient.trackEvent('tab_switch', { tab: nextTab });
   }, []);
 
   const handleRoleChange = useCallback(async (nextRole: UserRole) => {
@@ -194,47 +207,24 @@ export function App() {
     setUserRole(nextRole);
   }, []);
 
-  const syncUrlTab = useCallback((nextTab: NavTab, nextDensity: UiDensity) => {
-    if (typeof window === 'undefined' || checkIsAdminPath()) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set('tab', nextTab);
-    if (nextDensity === 'full') url.searchParams.set('view', 'full');
-    else url.searchParams.delete('view');
-    window.history.replaceState({}, '', url.toString());
+  const handleLogout = useCallback(async () => {
+    await apiClient.logout();
+    setAuthUser(null);
+    await apiClient.issueRoleSession('bgd').catch(() => {});
+    setUserRole('bgd');
   }, []);
 
-  const handleTabChange = useCallback(
-    (nextTab: NavTab) => {
-      const nextDensity: UiDensity = !SIMPLE_TABS.includes(nextTab) ? 'full' : uiDensity;
-      if (nextDensity !== uiDensity) setUiDensity(nextDensity);
-      setActiveTab(nextTab);
-      syncUrlTab(nextTab, nextDensity);
-      void apiClient.trackEvent('tab_switch', { tab: nextTab });
-    },
-    [uiDensity, syncUrlTab]
-  );
-
-  const handleToggleDensity = useCallback(
-    (nextDensity: UiDensity) => {
-      setUiDensity(nextDensity);
-      const fallbackTab = nextDensity === 'simple' && !SIMPLE_TABS.includes(activeTab) ? 'amis_bridge' : activeTab;
-      if (fallbackTab !== activeTab) setActiveTab(fallbackTab);
-      syncUrlTab(fallbackTab, nextDensity);
-    },
-    [activeTab, syncUrlTab]
-  );
-
   const handleRunAgent = useCallback(
-    async (prompt: string, overrideMode?: StudioMode, overrideRole?: UserRole) => {
+    async (prompt: string, overrideMode?: StudioMode, overrideRole?: UserRole, openDrawer = true) => {
       const effectiveMode = overrideMode || mode;
       const effectiveRole = overrideRole || userRole;
       if (overrideMode) setMode(overrideMode);
       if (overrideRole) {
-        setUserRole(overrideRole);
         await apiClient.issueRoleSession(overrideRole).catch(() => {});
+        setUserRole(overrideRole);
       }
+      if (openDrawer && activeTab !== 'command') setCopilotOpen(true);
 
-      handleTabChange('command');
       setErrorMsg('');
       setIsRunning(true);
       try {
@@ -247,12 +237,12 @@ export function App() {
         setLastResult(res);
         void loadWorkspaceData();
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Lỗi chạy Multi-Agent.');
+        setErrorMsg(err instanceof Error ? err.message : 'Lỗi chạy Trợ lý AI.');
       } finally {
         setIsRunning(false);
       }
     },
-    [mode, executionMode, userRole, loadWorkspaceData, handleTabChange]
+    [mode, executionMode, userRole, activeTab, loadWorkspaceData]
   );
 
   const handleQuickExportCsv = () => {
@@ -264,17 +254,22 @@ export function App() {
     return (
       <ErrorBoundary>
         <Suspense fallback={<TabLoader />}>
-          <AdminPanelView
-            config={adminConfig}
-            dataset={dataset}
-            authUser={authUser}
-            onAuthenticated={handleAuthenticated}
-            onExitAdmin={() => {
-              navigateRoute(false);
-              void loadWorkspaceData();
-            }}
-            onConfigSaved={loadWorkspaceData}
-          />
+          <div className="omni-content-surface min-h-screen">
+            <AdminPanelView
+              config={adminConfig}
+              dataset={dataset}
+              authUser={authUser}
+              onAuthenticated={(u) => {
+                setAuthUser(u);
+                setUserRole(u.role);
+              }}
+              onExitAdmin={() => {
+                navigateRoute(false);
+                void loadWorkspaceData();
+              }}
+              onConfigSaved={loadWorkspaceData}
+            />
+          </div>
         </Suspense>
       </ErrorBoundary>
     );
@@ -282,109 +277,109 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <div className="flex min-h-screen flex-col bg-[#090e1a] text-slate-100 lg:flex-row">
+      <div className={`flex min-h-screen flex-col lg:flex-row ${theme === 'dark' ? 'bg-[#090e1a] text-slate-100' : 'bg-[#f8fafc] text-slate-900'}`}>
         <Sidebar
           activeTab={activeTab}
-          uiDensity={uiDensity}
-          onToggleDensity={handleToggleDensity}
+          userRole={userRole}
+          authUser={authUser}
+          theme={theme}
           onSelectTab={handleTabChange}
           onOpenAdmin={() => navigateRoute(true)}
-          studioTitle={adminConfig?.settings?.studioTitle}
-          studioSubtitle={adminConfig?.settings?.studioSubtitle}
+          studioTitle={adminConfig?.settings?.studioTitle || 'OmniOps ERP'}
           health={health}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TopHeader
             activeTab={activeTab}
-            uiDensity={uiDensity}
-            mode={mode}
-            onModeChange={setMode}
             userRole={userRole}
-            onRoleChange={(r) => void handleRoleChange(r)}
+            theme={theme}
             authUser={authUser}
+            health={health}
             demoRoleSwitchEnabled={health?.authProviders?.demoRoleSwitcherEnabled ?? true}
+            onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            onRoleChange={(r) => void handleRoleChange(r)}
+            onOpenCopilot={() => setCopilotOpen(true)}
+            onSelectTab={handleTabChange}
             onOpenLoginModal={() => setLoginModalOpen(true)}
+            onOpenAdmin={() => navigateRoute(true)}
             onLogout={() => void handleLogout()}
             onQuickExportCsv={handleQuickExportCsv}
             onOpenEmailModal={() => setEmailModalOpen(true)}
           />
 
-          <main className="mx-auto w-full max-w-7xl flex-1 p-3 sm:p-5">
-            {/* Thanh chọn nhanh 2 bài toán Demo chủ lực trên Desktop/Tablet (trên Mobile đã có sẵn thanh 4 tab ngang ngay trên) */}
-            <div className="mb-4 hidden flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/70 px-4 py-2.5 sm:flex">
-              <span className="text-xs font-medium text-slate-300">
-                Chọn nhanh bài toán bạn muốn dùng thử trực tiếp:
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleTabChange('amis_bridge')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    activeTab === 'amis_bridge'
-                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
-                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500 hover:text-white'
-                  }`}
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  1. Tự động hóa MISA AMIS → Khách hàng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTabChange('command')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                    activeTab === 'command'
-                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
-                      : 'border border-slate-700 bg-slate-950 text-slate-300 hover:border-indigo-500 hover:text-white'
-                  }`}
-                >
-                  <Bot className="h-3.5 w-3.5" />
-                  2. Đội 4 Trợ lý AI Đối soát &amp; Nhắc việc
-                </button>
-              </div>
-            </div>
-
-            {activeTab === 'command' && (
-              <CommandStudioView
-                mode={mode}
-                executionMode={executionMode}
-                onExecutionModeChange={setExecutionMode}
+          <main className="omni-content-surface mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+            {activeTab === 'dashboard' && (
+              <WorkspaceDashboardView
                 userRole={userRole}
-                scenarios={adminConfig?.scenarios}
+                health={health}
                 dataset={dataset}
-                lastResult={lastResult}
-                isRunning={isRunning}
-                errorMsg={errorMsg}
-                onRunAgent={(p, m, r) => void handleRunAgent(p, m, r)}
-                onOpenEmailModal={() => setEmailModalOpen(true)}
+                onSelectTab={handleTabChange}
+                onOpenCopilot={() => setCopilotOpen(true)}
               />
             )}
 
             <Suspense fallback={<TabLoader />}>
-              {activeTab === 'amis_bridge' && <AmisNoApiBridgeView onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'dept_sales' && (
+                <ErpOperationsView userRole={userRole} focusArea="sales" onDatasetUpdated={loadWorkspaceData} />
+              )}
               {activeTab === 'erp_inventory' && (
                 <ErpInventoryView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />
               )}
-              {activeTab === 'erp_operations' && (
-                <ErpOperationsView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />
+              {activeTab === 'dept_procurement' && (
+                <ErpOperationsView userRole={userRole} focusArea="procurement" onDatasetUpdated={loadWorkspaceData} />
               )}
-              {activeTab === 'erp_finance' && <ErpFinanceView userRole={userRole} />}
-              {activeTab === 'data' && <DataWorkspaceView dataset={dataset} onDatasetUpdated={loadWorkspaceData} />}
-              {activeTab === 'growth' && (
-                <GrowthStudioView
+              {activeTab === 'erp_finance' && (
+                <FinanceDepartmentView userRole={userRole} dataset={dataset} onDatasetUpdated={loadWorkspaceData} />
+              )}
+              {activeTab === 'dept_cskh' && (
+                <CskhMarketingView
                   dataset={dataset}
                   isRunning={isRunning}
-                  onTriggerGrowthAgent={(prompt) => void handleRunAgent(prompt, 'growth', 'product_growth')}
+                  onDatasetUpdated={loadWorkspaceData}
+                  onTriggerGrowthAgent={(p) => void handleRunAgent(p, 'growth', 'product_growth', true)}
                 />
               )}
-              {activeTab === 'connectors' && <ConnectorsView onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'automation' && (
+                <AutomationHubView userRole={userRole} onUpdated={loadWorkspaceData} />
+              )}
+              {activeTab === 'integrations' && <IntegrationHubView onDatasetUpdated={loadWorkspaceData} />}
+              {activeTab === 'local_ai' && <LocalAiHubView userRole={userRole} onUpdated={loadWorkspaceData} />}
               {activeTab === 'analytics' && <AnalyticsJobsView />}
-              {activeTab === 'architecture' && (
-                <ArchitectureView health={health} dataset={dataset} userRole={userRole} />
+              {activeTab === 'command' && (
+                <CommandStudioView
+                  mode={mode}
+                  executionMode={executionMode}
+                  onExecutionModeChange={setExecutionMode}
+                  userRole={userRole}
+                  scenarios={adminConfig?.scenarios}
+                  dataset={dataset}
+                  lastResult={lastResult}
+                  isRunning={isRunning}
+                  errorMsg={errorMsg}
+                  onRunAgent={(p, m, r) => void handleRunAgent(p, m, r, false)}
+                  onOpenEmailModal={() => setEmailModalOpen(true)}
+                />
               )}
             </Suspense>
           </main>
         </div>
+
+        <AiCopilotDrawer
+          isOpen={copilotOpen}
+          activeTab={activeTab}
+          userRole={userRole}
+          theme={theme}
+          executionMode={executionMode}
+          isRunning={isRunning}
+          lastResult={lastResult}
+          errorMsg={errorMsg}
+          onClose={() => setCopilotOpen(false)}
+          onExecutionModeChange={setExecutionMode}
+          onRunAgent={(p, m) => void handleRunAgent(p, m, undefined, true)}
+          onOpenFullCommand={() => handleTabChange('command')}
+          onOpenEmailModal={() => setEmailModalOpen(true)}
+        />
 
         <EmailReportModal
           isOpen={emailModalOpen}
@@ -397,7 +392,10 @@ export function App() {
           isOpen={loginModalOpen}
           onClose={() => setLoginModalOpen(false)}
           providers={health?.authProviders || null}
-          onAuthenticated={handleAuthenticated}
+          onAuthenticated={(u) => {
+            setAuthUser(u);
+            setUserRole(u.role);
+          }}
         />
       </div>
     </ErrorBoundary>

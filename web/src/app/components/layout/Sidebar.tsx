@@ -3,279 +3,262 @@ import {
   Bot,
   Boxes,
   Briefcase,
-  ChevronDown,
-  ChevronUp,
   Cpu,
-  Database,
-  ExternalLink,
-  Landmark,
-  Layers,
+  LayoutDashboard,
+  Lock,
   Plug,
   Settings,
-  Share2,
+  ShoppingCart,
   Sparkles,
+  Workflow,
 } from 'lucide-react';
-import type { HealthResponse, NavTab } from '../../types/studio';
-import { isLocalDevMachine } from '../../utils/api-client';
-
-export type UiDensity = 'simple' | 'full';
+import type { AuthUser, HealthResponse, NavTab, ThemeMode, UserRole } from '../../types/studio';
 
 interface SidebarProps {
   activeTab: NavTab;
-  uiDensity: UiDensity;
-  onToggleDensity: (next: UiDensity) => void;
+  userRole: UserRole;
+  authUser: AuthUser | null;
+  theme: ThemeMode;
   onSelectTab: (tab: NavTab) => void;
   onOpenAdmin: () => void;
   studioTitle?: string;
-  studioSubtitle?: string;
   health: HealthResponse | null;
 }
 
 interface NavItemConfig {
   id: NavTab;
-  simpleLabel?: string;
-  simpleDesc?: string;
-  fullLabel: string;
-  fullDesc: string;
+  label: string;
   icon: typeof Bot;
-  inSimpleMode?: boolean;
+  roles: UserRole[];
+  secretBadge?: boolean;
+  countBadge?: string;
 }
 
-// Danh sách phân hệ: Chế độ Dùng thử Gọn hiển thị 4 bước cốt lõi đánh số 1 -> 4 dễ hiểu cho người mới
-const NAV_ITEMS: NavItemConfig[] = [
+const DEPT_ITEMS: NavItemConfig[] = [
   {
-    id: 'amis_bridge',
-    simpleLabel: '1. MISA AMIS → Khách hàng',
-    simpleDesc: 'Đồng bộ Kho, Zalo Bảo hành & AI',
-    fullLabel: '1. Cầu nối AMIS → Khách hàng',
-    fullDesc: 'No-API Sync, Kho & Zalo ZNS',
-    icon: Share2,
-    inSimpleMode: true,
-  },
-  {
-    id: 'command',
-    simpleLabel: '2. Đội AI Đối soát & Điều hành',
-    simpleDesc: 'Tìm đơn lệch tiền & nhắc việc tự động',
-    fullLabel: '2. Trung tâm Multi-Agent',
-    fullDesc: 'Điều phối 4 AI & Phân quyền',
-    icon: Bot,
-    inSimpleMode: true,
+    id: 'dept_sales',
+    label: 'Kinh doanh & Báo giá',
+    icon: Briefcase,
+    roles: ['bgd', 'sale'],
   },
   {
     id: 'erp_inventory',
-    simpleLabel: '3. Kho hàng & Bộ sản phẩm',
-    simpleDesc: 'Xem tồn kho 2 điểm & tách bộ Combo',
-    fullLabel: '3. Kho vận & BOM ERP',
-    fullDesc: 'Nhập-Xuất-Tồn & Tách Combo',
+    label: 'Kho vận & Giao lắp',
     icon: Boxes,
-    inSimpleMode: true,
+    roles: ['bgd', 'kho', 'sale'],
   },
   {
-    id: 'growth',
-    simpleLabel: '4. Chăm sóc Khách & Marketing',
-    simpleDesc: 'Đọc đánh giá khách & viết kịch bản Ads',
-    fullLabel: '4. Growth & AI Creative',
-    fullDesc: 'App Review + Kịch bản Ads',
-    icon: Sparkles,
-    inSimpleMode: true,
-  },
-  {
-    id: 'erp_operations',
-    fullLabel: '5. Đơn bán, Mua hàng & Duyệt',
-    fullDesc: 'OMS, PO & Phê duyệt BGĐ',
-    icon: Briefcase,
+    id: 'dept_procurement',
+    label: 'Mua hàng & Phê duyệt',
+    icon: ShoppingCart,
+    roles: ['bgd', 'kho', 'ke_toan'],
   },
   {
     id: 'erp_finance',
-    fullLabel: '6. Tài chính, Lãi lỗ & Sổ quỹ',
-    fullDesc: 'P&L, Công nợ & Khóa dữ liệu mật',
-    icon: Landmark,
+    label: 'Tài chính & Kế toán',
+    icon: Lock,
+    roles: ['bgd', 'ke_toan'],
+    secretBadge: true,
   },
   {
-    id: 'data',
-    fullLabel: '7. Tải file Excel/CSV Đối soát',
-    fullDesc: 'Nạp file mẫu & kiểm tra lệch ví',
-    icon: Database,
-  },
-  {
-    id: 'connectors',
-    fullLabel: '8. Kênh Kết nối Thực tế (9 kênh)',
-    fullDesc: 'Sàn TMĐT, ERP, Lark & Gmail',
-    icon: Plug,
-  },
-  {
-    id: 'analytics',
-    fullLabel: '9. Nhật ký Chạy & Kiểm toán',
-    fullDesc: 'Lịch sử phiên AI & Audit Logs',
-    icon: Activity,
-  },
-  {
-    id: 'architecture',
-    fullLabel: '10. Sơ đồ Kiến trúc & Kho tri thức',
-    fullDesc: 'Cấu trúc hệ thống & Tra cứu RAG',
-    icon: Cpu,
+    id: 'dept_cskh',
+    label: 'CSKH & Marketing',
+    icon: Sparkles,
+    roles: ['bgd', 'marketing', 'product_growth', 'sale'],
   },
 ];
 
-/** Thanh điều hướng bên trái hỗ trợ 2 chế độ: Dùng thử Gọn (4 mục dễ hiểu) và Đầy đủ (10 phân hệ chuyên sâu) */
+const SYSTEM_ITEMS: NavItemConfig[] = [
+  {
+    id: 'automation',
+    label: 'Luồng Tự động hóa',
+    icon: Workflow,
+    roles: ['bgd', 'ke_toan', 'product_growth'],
+  },
+  {
+    id: 'integrations',
+    label: 'Kết nối Hệ thống',
+    icon: Plug,
+    roles: ['bgd', 'ke_toan', 'kho'],
+  },
+  {
+    id: 'local_ai',
+    label: 'Máy chủ AI Nội bộ',
+    icon: Cpu,
+    roles: ['bgd', 'product_growth'],
+  },
+  {
+    id: 'analytics',
+    label: 'Nhật ký & Kiểm toán',
+    icon: Activity,
+    roles: ['bgd', 'ke_toan'],
+  },
+];
+
+/** Thanh điều hướng bên trái tối giản chia 3 nhóm rõ ràng (Tổng quan / Phòng ban / Hệ thống), tự lọc theo Vai trò */
 export function Sidebar({
   activeTab,
-  uiDensity,
-  onToggleDensity,
+  userRole,
+  authUser,
+  theme,
   onSelectTab,
   onOpenAdmin,
-  studioTitle = 'OmniOps AI Studio',
-  studioSubtitle = 'Hệ thống Tự động hóa Kho, ERP & AI',
+  studioTitle = 'OmniOps ERP',
   health,
 }: SidebarProps) {
-  const backendOnline = Boolean(health?.ok);
-  const isLocal = isLocalDevMachine();
-  const visibleItems = uiDensity === 'simple' ? NAV_ITEMS.filter((item) => item.inSimpleMode) : NAV_ITEMS;
+  const isDark = theme === 'dark';
+  const isFullAccess = userRole === 'bgd' || Boolean(authUser?.isAdmin);
+  const visibleDepts = DEPT_ITEMS.filter((item) => isFullAccess || item.roles.includes(userRole));
+  const visibleSystems = SYSTEM_ITEMS.filter((item) => isFullAccess || item.roles.includes(userRole));
+
+  const localOnline = (health?.localAi?.onlineNodes || 0) > 0;
+  const activePlaybooks = health?.automation?.activePlaybooks ?? 12;
+  const connectorsCount = health?.connectorsCount ?? 14;
+
+  const asideCls = isDark
+    ? 'border-slate-800/90 bg-[#0d1323] text-slate-200'
+    : 'border-slate-200 bg-white text-slate-700';
+
+  const groupTitleCls = isDark
+    ? 'text-[10px] font-bold uppercase tracking-widest text-slate-500'
+    : 'text-[10px] font-bold uppercase tracking-widest text-slate-400';
+
+  const renderNavBtn = (item: NavItemConfig, badgeText?: string) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    const activeCls = isDark
+      ? 'bg-indigo-600/20 text-indigo-200 font-semibold ring-1 ring-indigo-500/40'
+      : 'bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-indigo-200/80';
+    const idleCls = isDark
+      ? 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900';
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => onSelectTab(item.id)}
+        className={`flex shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition lg:w-full ${
+          isActive ? activeCls : idleCls
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Icon
+            className={`h-4 w-4 shrink-0 ${
+              isActive
+                ? isDark
+                  ? 'text-indigo-400'
+                  : 'text-indigo-600'
+                : isDark
+                  ? 'text-slate-500'
+                  : 'text-slate-400'
+            }`}
+          />
+          <span className="truncate">{item.label}</span>
+        </span>
+        {badgeText && (
+          <span
+            className={`hidden rounded-md px-1.5 py-0.5 text-[10px] font-semibold lg:inline-block ${
+              isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {badgeText}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-slate-800/90 bg-slate-950/95 lg:w-72 lg:border-r lg:border-b-0">
-      {/* Thương hiệu & định vị sản phẩm (thu gọn chiều cao trên điện thoại để lộ ngay nút Chạy thử 1 chạm) */}
-      <div className="border-b border-slate-800/80 px-3.5 py-2.5 lg:px-5 lg:py-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 shadow-lg shadow-indigo-500/25 lg:h-10 lg:w-10">
-              <Bot className="h-4 w-4 text-white lg:h-5 lg:w-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-extrabold tracking-tight text-white lg:text-base">{studioTitle}</h1>
-              <p className="hidden truncate text-xs text-slate-400 sm:block">{studioSubtitle}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 lg:hidden">
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
-              <span className={`h-1.5 w-1.5 rounded-full ${backendOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-              {backendOnline ? 'Online' : '...'}
-            </span>
-            <button
-              type="button"
-              onClick={() => onToggleDensity(uiDensity === 'simple' ? 'full' : 'simple')}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-200"
-            >
-              <Layers className="h-3 w-3 text-indigo-400" />
-              {uiDensity === 'simple' ? '10 mục' : 'Gọn 4'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Nhãn hướng dẫn ngắn cho người dùng thử trên Desktop */}
-      <div className="hidden items-center justify-between px-4 pt-3 pb-1 lg:flex">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
-          {uiDensity === 'simple' ? 'Lộ trình dùng thử (4 bước)' : 'Đầy đủ 10 phân hệ kỹ thuật'}
-        </span>
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
-          <span className={`h-1.5 w-1.5 rounded-full ${backendOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          {backendOnline ? 'Online' : 'Đang nối...'}
-        </span>
-      </div>
-
-      {/* Danh sách mục điều hướng (1 hàng cuộn ngang siêu gọn trên Mobile, danh sách dọc trên Desktop) */}
-      <nav
-        aria-label="Điều hướng chính"
-        className="flex gap-1.5 overflow-x-auto px-3 py-2 lg:flex-col lg:overflow-visible lg:p-3"
-      >
-        {visibleItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          const label = uiDensity === 'simple' && item.simpleLabel ? item.simpleLabel : item.fullLabel;
-          const desc = uiDensity === 'simple' && item.simpleDesc ? item.simpleDesc : item.fullDesc;
-
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectTab(item.id)}
-              className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left transition lg:w-full lg:gap-3 lg:px-3.5 lg:py-2.5 ${
-                isActive
-                  ? 'border border-indigo-500/50 bg-indigo-600/25 text-white shadow-sm shadow-indigo-500/10'
-                  : 'border border-transparent text-slate-300 hover:bg-slate-900 hover:text-white'
-              }`}
-            >
-              <Icon className={`h-3.5 w-3.5 shrink-0 lg:h-4 lg:w-4 ${isActive ? 'text-indigo-300' : 'text-slate-500'}`} />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-bold lg:text-[13px]">{label}</div>
-                <div className="hidden truncate text-[11px] text-slate-400 lg:block">{desc}</div>
-              </div>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Nút chuyển đổi giữa Chế độ Dùng thử Gọn (4 mục) và Chế độ Chuyên sâu (10 mục) trên Desktop */}
-      <div className="hidden px-3 pb-3 lg:mt-auto lg:block">
+    <aside className={`flex w-full shrink-0 flex-col border-b lg:w-64 lg:border-r lg:border-b-0 ${asideCls}`}>
+      {/* Logo & Tên không gian doanh nghiệp gọn gàng */}
+      <div className={`flex items-center justify-between border-b px-4 py-3.5 ${isDark ? 'border-slate-800/80' : 'border-slate-100'}`}>
         <button
           type="button"
-          onClick={() => onToggleDensity(uiDensity === 'simple' ? 'full' : 'simple')}
-          className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-200 transition hover:border-indigo-500/50 hover:bg-slate-900 hover:text-white"
+          onClick={() => onSelectTab('dashboard')}
+          className="flex min-w-0 items-center gap-2.5 text-left"
         >
-          <span className="inline-flex items-center gap-2">
-            <Layers className="h-3.5 w-3.5 text-indigo-400" />
-            {uiDensity === 'simple' ? 'Mở thêm 6 phân hệ ERP & Kỹ thuật' : 'Thu gọn về 4 mục Dùng thử dễ hiểu'}
-          </span>
-          {uiDensity === 'simple' ? (
-            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-          ) : (
-            <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
-          )}
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+            <Bot className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className={`truncate text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+              {studioTitle}
+            </div>
+            <div className={`truncate text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              Automation &amp; ERP v5.0
+            </div>
+          </div>
         </button>
       </div>
 
-      {/* Khối trạng thái máy chủ & lối tắt an toàn không chứa dead-link localhost cho khách ở xa */}
-      <div className="hidden border-t border-slate-800/80 p-4 lg:block">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+      {/* Điều hướng 3 tầng (cuộn ngang gọn trên mobile, chia nhóm rõ trên desktop) */}
+      <nav aria-label="Điều hướng chính" className="flex gap-1 overflow-x-auto px-3 py-2.5 lg:flex-1 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:p-3">
+        {/* Nhóm 1: Tổng quan */}
+        <div className="flex shrink-0 gap-1 lg:flex-col lg:gap-1">
+          <div className={`hidden px-3 pb-1 lg:block ${groupTitleCls}`}>Tổng quan</div>
+          {renderNavBtn({
+            id: 'dashboard',
+            label: 'Bảng Điều hành',
+            icon: LayoutDashboard,
+            roles: ['bgd', 'sale', 'kho', 'ke_toan', 'marketing', 'product_growth'],
+          })}
+        </div>
+
+        {/* Nhóm 2: Không gian Phòng ban */}
+        <div className="flex shrink-0 gap-1 lg:flex-col lg:gap-1">
+          <div className={`hidden px-3 pb-1 lg:block ${groupTitleCls}`}>Không gian Phòng ban</div>
+          {visibleDepts.map((item) => renderNavBtn(item, item.secretBadge ? 'Mật' : undefined))}
+        </div>
+
+        {/* Nhóm 3: Tự động hóa & Hạ tầng */}
+        {visibleSystems.length > 0 && (
+          <div className="flex shrink-0 gap-1 lg:flex-col lg:gap-1">
+            <div className={`hidden px-3 pb-1 lg:block ${groupTitleCls}`}>Tự động hóa &amp; Hạ tầng</div>
+            {visibleSystems.map((item) => {
+              const badge =
+                item.id === 'automation'
+                  ? String(activePlaybooks)
+                  : item.id === 'integrations'
+                    ? String(connectorsCount)
+                    : item.id === 'local_ai'
+                      ? localOnline
+                        ? 'LAN'
+                        : 'AirGap'
+                      : undefined;
+              return renderNavBtn(item, badge);
+            })}
+          </div>
+        )}
+      </nav>
+
+      {/* Chân Sidebar: Chỉ báo Máy chủ AI Nội bộ & nút Quản trị gọn */}
+      <div className={`hidden border-t p-3 lg:block ${isDark ? 'border-slate-800/80' : 'border-slate-100'}`}>
+        <div className={`rounded-xl border p-2.5 ${isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200/80 bg-slate-50'}`}>
           <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-300">Máy chủ AI &amp; Dữ liệu</span>
+            <span className={`font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>Máy chủ AI LAN</span>
             <span className="inline-flex items-center gap-1.5 font-semibold">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  backendOnline ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-400'
-                }`}
-              />
-              <span className={backendOnline ? 'text-emerald-300' : 'text-amber-300'}>
-                {backendOnline ? 'Đang hoạt động' : 'Đang kết nối'}
+              <span className={`h-2 w-2 rounded-full ${localOnline ? 'bg-emerald-500' : 'bg-indigo-500'}`} />
+              <span className={localOnline ? 'text-emerald-600 dark:text-emerald-400' : isDark ? 'text-indigo-300' : 'text-indigo-600'}>
+                {localOnline ? 'LAN Live' : 'Air-Gap Ready'}
               </span>
             </span>
           </div>
-
-          {uiDensity === 'full' && (
+          {isFullAccess && (
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-950/40 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-900/50 hover:text-white"
+              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
             >
               <Settings className="h-3.5 w-3.5" />
-              Quản trị hệ thống (/admin)
-            </button>
-          )}
-
-          {isLocal ? (
-            <a
-              href="http://localhost:5678"
-              target="_blank"
-              rel="noreferrer"
-              className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
-            >
-              Mở n8n Visual Canvas
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSelectTab('architecture')}
-              className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-indigo-500/50 hover:text-white"
-            >
-              Xem Sơ đồ Kiến trúc Hệ thống
+              Cài đặt &amp; Phân quyền
             </button>
           )}
         </div>
-        <p className="mt-2.5 text-center text-[11px] text-slate-500">
-          Thiết kế &amp; Phát triển bởi <span className="font-semibold text-slate-300">Phạm Phúc Quang</span>
-        </p>
       </div>
     </aside>
   );

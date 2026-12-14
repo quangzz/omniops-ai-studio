@@ -11,6 +11,9 @@ import type {
   AnalyticsResponse,
   AuthProvidersInfo,
   AuthUser,
+  AutomationOverview,
+  AutomationPlaybook,
+  AutomationRunItem,
   ChatOpsDeliveryItem,
   ConnectorItem,
   ConnectorSyncLog,
@@ -39,6 +42,10 @@ import type {
   JobDetailsResponse,
   JobStatusItem,
   KnowledgeDoc,
+  LocalAiNode,
+  LocalAiOverview,
+  LocalAiPolicy,
+  LocalAiTestResponse,
   QueueStatusResponse,
   RagSearchResponse,
   RagStatusResponse,
@@ -621,6 +628,81 @@ export const apiClient = {
     requestJson<AmisCustomerAskResponse>('/api/amis-bridge/customer-ask', {
       method: 'POST',
       body: JSON.stringify({ question, viewerRole }),
+    }),
+
+  // === v5.0: Cụm Máy chủ AI Nội bộ Văn phòng (Local AI Hub) ===
+  getLocalAiOverview: () => requestJson<LocalAiOverview>('/api/local-ai/overview'),
+
+  saveLocalAiNode: (payload: {
+    nodeId?: string;
+    name: string;
+    protocol: 'ollama' | 'openai_compatible';
+    baseUrl: string;
+    apiKey?: string;
+    tier: 'fast' | 'reasoning' | 'embedding' | 'general';
+    defaultModel: string;
+    embeddingModel?: string;
+    location?: string;
+    gpuSpec?: string;
+    enabled?: boolean;
+    priority?: number;
+  }) =>
+    requestJson<{ ok: boolean; node: LocalAiNode; overview: LocalAiOverview; message: string }>('/api/local-ai/nodes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteLocalAiNode: (nodeId: string) =>
+    requestJson<{ ok: boolean; deletedId: string; overview: LocalAiOverview; message: string }>(
+      `/api/local-ai/nodes/${encodeURIComponent(nodeId)}`,
+      { method: 'DELETE' }
+    ),
+
+  probeLocalAiNode: (nodeId: string) =>
+    requestJson<{ ok: boolean; node: LocalAiNode; overview: LocalAiOverview; message: string }>(
+      `/api/local-ai/nodes/${encodeURIComponent(nodeId)}/probe`,
+      { method: 'POST' }
+    ),
+
+  updateLocalAiPolicy: (patch: Partial<LocalAiPolicy>) =>
+    requestJson<{ ok: boolean; policy: LocalAiPolicy; overview: LocalAiOverview; message: string }>(
+      '/api/local-ai/policy',
+      { method: 'PUT', body: JSON.stringify(patch) }
+    ),
+
+  testLocalAiInference: (payload: { nodeId?: string; tier?: 'fast' | 'reasoning'; prompt?: string }) =>
+    requestJson<LocalAiTestResponse>('/api/local-ai/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // === v5.0: Tự động hóa 6 Phòng ban & Event Bus ===
+  getAutomationOverview: (limit = 25) =>
+    requestJson<AutomationOverview>(`/api/automation/overview?limit=${limit}`),
+
+  updatePlaybook: (id: string, patch: { enabled?: boolean; triggerSpec?: string; channels?: string[] }) =>
+    requestJson<{ ok: boolean; playbook: AutomationPlaybook; overview: AutomationOverview; message: string }>(
+      `/api/automation/playbooks/${encodeURIComponent(id)}`,
+      { method: 'PUT', body: JSON.stringify(patch) }
+    ),
+
+  runPlaybook: (id: string, userRole: UserRole) =>
+    requestJson<AutomationRunItem & { ok: boolean; message: string; overview: AutomationOverview }>(
+      `/api/automation/playbooks/${encodeURIComponent(id)}/run`,
+      { method: 'POST', body: JSON.stringify({ userRole }) }
+    ),
+
+  emitAutomationEvent: (eventTopic: string, userRole: UserRole, payload: Record<string, unknown> = {}) =>
+    requestJson<{
+      ok: boolean;
+      eventTopic: string;
+      matchedPlaybooks: number;
+      triggeredRuns: AutomationRunItem[];
+      overview: AutomationOverview;
+      message: string;
+    }>('/api/automation/events/emit', {
+      method: 'POST',
+      body: JSON.stringify({ eventTopic, userRole, payload }),
     }),
 };
 

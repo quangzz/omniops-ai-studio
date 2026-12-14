@@ -50,7 +50,11 @@ import { createErpInventoryRouter } from './routes/erp-inventory-routes.js';
 import { createErpPhase2Router } from './routes/erp-phase2-routes.js';
 import { createErpFinanceRouter } from './routes/erp-finance-routes.js';
 import { createAmisBridgeRouter } from './routes/amis-bridge-routes.js';
+import { createLocalAiRouter } from './routes/local-ai-routes.js';
+import { createAutomationRouter } from './routes/automation-routes.js';
 import { initAmisBridgeSchema, startAmisFolderWatcher } from './connectors/amis-noapi-bridge.js';
+import { getLocalAiOverview, initLocalAiSchema } from './ai/local-ai-router.js';
+import { getAutomationOverview, initAutomationSchema } from './automation/playbook-engine.js';
 
 const PORT = Number(process.env.API_PORT || 3001);
 
@@ -205,10 +209,12 @@ app.get('/api/health', async (_req, res) => {
 
   res.json({
     ok: true,
-    version: '4.2.0',
+    version: '5.0.0',
     service: 'omniops-ai-studio-erp-gateway',
     timestamp: new Date().toISOString(),
     n8n,
+    localAi: getLocalAiOverview().summary,
+    automation: getAutomationOverview(5).summary,
     storage: getStorageStatus(),
     queue: getQueueStats(),
     rag: getVectorStoreStatus(),
@@ -566,7 +572,7 @@ app.post('/api/admin/reset', requireAdminAuth, (_req, res) => {
   res.json({ ok: true, ...fresh, message: 'Đã khôi phục kịch bản và cấu hình về mặc định ban đầu.' });
 });
 
-// Mount các nhóm route v3.0 & ERP v4.0: Auth/SSO/Multi-Admin, Hybrid RAG & Queue, Live Connectors, ERP Kho vận WMS/BOM
+// Mount các nhóm route v3.0 -> v5.0: Auth/SSO, Hybrid RAG & Queue, 14 Connectors, ERP WMS/OMS/Finance, AMIS Bridge, Local AI & Automation Hub
 app.use(createAuthRouter());
 app.use(createRagAndQueueRouter());
 app.use(createConnectorRouter());
@@ -574,18 +580,22 @@ app.use(createErpInventoryRouter());
 app.use(createErpPhase2Router());
 app.use(createErpFinanceRouter());
 app.use(createAmisBridgeRouter(PORT));
+app.use(createLocalAiRouter());
+app.use(createAutomationRouter());
 
 /** Khởi chạy các engine hạ tầng theo đúng thứ tự trước khi mở cổng HTTP */
 async function bootstrapServer() {
   await initStorageEngines();
   initAmisBridgeSchema();
+  initLocalAiSchema();
+  initAutomationSchema();
   startAmisFolderWatcher();
   await initQueueEngine();
   await syncKnowledgeIndex();
   registerQueueProcessor(processAgentQueueJob);
 
   app.listen(PORT, () => {
-    console.log(`[DEBUG][api-gateway] OmniOps AI Studio v3.0 API Gateway dang chay tai http://localhost:${PORT}`);
+    console.log(`[DEBUG][api-gateway] OmniOps Enterprise Automation & ERP v5.0 dang chay tai http://localhost:${PORT}`);
   });
 }
 

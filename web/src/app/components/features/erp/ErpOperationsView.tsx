@@ -10,16 +10,22 @@ import { ErpApprovalsTab } from './ErpApprovalsTab';
 
 interface ErpOperationsViewProps {
   userRole: UserRole;
+  focusArea?: 'sales' | 'procurement' | 'all';
   onDatasetUpdated: () => Promise<void>;
 }
 
 type OpsSubTab = 'oms' | 'purchasing' | 'approvals';
 
-/** Màn hình ERP Phase 2: OMS Đơn hàng & Khách hàng CRM, Mua hàng NCC (PO / Auto-PO) & Trung tâm Phê duyệt */
-export function ErpOperationsView({ userRole, onDatasetUpdated }: ErpOperationsViewProps) {
+/** Màn hình ERP Phase 2: tách gọn theo phòng ban Kinh doanh (OMS/CRM) hoặc Mua hàng & Phê duyệt (PO/Approvals) */
+export function ErpOperationsView({ userRole, focusArea = 'all', onDatasetUpdated }: ErpOperationsViewProps) {
   const [data, setData] = useState<ErpOperationsOverview | null>(null);
-  const [subTab, setSubTab] = useState<OpsSubTab>('oms');
+  const [subTab, setSubTab] = useState<OpsSubTab>(focusArea === 'procurement' ? 'purchasing' : 'oms');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (focusArea === 'sales') setSubTab('oms');
+    else if (focusArea === 'procurement') setSubTab('purchasing');
+  }, [focusArea]);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -45,12 +51,22 @@ export function ErpOperationsView({ userRole, onDatasetUpdated }: ErpOperationsV
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Briefcase className="h-5 w-5 text-violet-400" />
-            <h2 className="text-base font-bold text-white">OmniOps ERP — OMS Bán hàng, Mua hàng PO & Phê duyệt Đa cấp</h2>
-            <Badge tone="indigo">Phase 2 · v4.1</Badge>
+            <Briefcase className="h-5 w-5 text-indigo-400" />
+            <h2 className="text-base font-bold text-white">
+              {focusArea === 'sales'
+                ? 'Kinh doanh — Đơn hàng OMS & Khách hàng B2B'
+                : focusArea === 'procurement'
+                  ? 'Mua hàng NCC (PO) & Trung tâm Phê duyệt Đa cấp'
+                  : 'OMS Bán hàng, Mua hàng PO & Phê duyệt Đa cấp'}
+            </h2>
+            <Badge tone="indigo">v5.0</Badge>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
-            Giữ chỗ tồn kho (Reserved) khi xác nhận đơn · Auto-PO từ SKU sắp hết · Phê duyệt BGĐ/Kế toán cưỡng chế JWT & tự nhập kho.
+            {focusArea === 'sales'
+              ? 'Tự giữ chỗ tồn kho (Reserved) theo BOM khi xác nhận đơn & đồng bộ khách hàng CRM.'
+              : focusArea === 'procurement'
+                ? 'Tạo nháp Auto-PO từ SKU dưới định mức & duyệt tờ trình cưỡng chế phân quyền JWT.'
+                : 'Giữ chỗ tồn kho khi xác nhận đơn · Auto-PO từ SKU sắp hết · Phê duyệt BGĐ/Kế toán qua JWT.'}
           </p>
         </div>
 
@@ -104,29 +120,33 @@ export function ErpOperationsView({ userRole, onDatasetUpdated }: ErpOperationsV
         />
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ['oms', `Đơn bán OMS & CRM (${data?.salesOrders?.length ?? 0})`, ShoppingCart],
-            ['purchasing', `Mua hàng PO & NCC (${data?.purchaseOrders?.length ?? 0})`, Factory],
-            ['approvals', `Trung tâm Phê duyệt (${kpis?.pendingApprovals ?? 0})`, ShieldCheck],
-          ] as const
-        ).map(([id, label, Icon]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition ${
-              subTab === id
-                ? 'border-indigo-500 bg-indigo-600/25 text-white'
-                : 'border-slate-800 bg-slate-900/75 text-slate-400 hover:border-slate-700 hover:text-slate-100'
-            }`}
-          >
-            <Icon className="h-4 w-4" />
-            {label}
-          </button>
-        ))}
-      </div>
+      {focusArea !== 'sales' && (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ...(focusArea === 'all'
+                ? ([['oms', `Đơn bán OMS & CRM (${data?.salesOrders?.length ?? 0})`, ShoppingCart]] as const)
+                : []),
+              ['purchasing', `Mua hàng PO & NCC (${data?.purchaseOrders?.length ?? 0})`, Factory],
+              ['approvals', `Trung tâm Phê duyệt (${kpis?.pendingApprovals ?? 0})`, ShieldCheck],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition ${
+                subTab === id
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-slate-800 bg-slate-900/75 text-slate-400 hover:border-slate-700 hover:text-slate-100'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {subTab === 'oms' && data && (
         <ErpSalesOmsTab

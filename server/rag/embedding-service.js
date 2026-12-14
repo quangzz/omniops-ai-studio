@@ -8,8 +8,22 @@
  */
 
 import crypto from 'node:crypto';
+import { callLocalEmbedding, getLocalAiPolicy } from '../ai/local-ai-router.js';
 
 export const EMBEDDING_DIM = 384;
+
+/** Chiếu vector độ dài bất kỳ từ Local Embedding (768/1024-dim như bge-m3) về chuẩn 384-dim L2-normalized */
+function projectVectorToDim(rawVec, targetDim = EMBEDDING_DIM) {
+  if (!Array.isArray(rawVec) || rawVec.length === 0) return new Array(targetDim).fill(0);
+  if (rawVec.length === targetDim) return normalizeVector(rawVec);
+  const out = new Array(targetDim).fill(0);
+  for (let i = 0; i < rawVec.length; i += 1) {
+    const bucket = i % targetDim;
+    const sign = Math.floor(i / targetDim) % 2 === 0 ? 1 : -1;
+    out[bucket] += Number(rawVec[i] || 0) * sign;
+  }
+  return normalizeVector(out);
+}
 
 const SYNONYM_CLUSTERS = [
   ['return', 'refund', 'hoan', 'hoan hang', 'don hoan', 'boom', 'bom hang', 'khach boom', 'that lac', 'mat hang', 'tra ve', 'khieu nai', 'den bu', 'camera', 'qt-kho-01'],
@@ -137,12 +151,30 @@ export function hashDocContent(doc) {
   return crypto.createHash('sha256').update(payload).digest('hex').slice(0, 24);
 }
 
-/** Gọi Gemini Embedding API nếu cấu hình GEMINI_API_KEY, ngược lại dùng Local Semantic 384-dim */
+/** Ưu tiên Local Embedding LAN (bge-m3/nomic-embed-text) -> Gemini (nếu tắt Air-Gapped) -> Local Semantic 384-dim */
 export async function embedText(text, taskType = 'RETRIEVAL_QUERY') {
-  const apiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   const providerPref = String(process.env.EMBEDDING_PROVIDER || 'auto').toLowerCase();
 
-  if (apiKey && providerPref !== 'local') {
+  // 1. Ưu tiên tuyệt đối cụm máy chủ AI Local trong mạng LAN văn phòng
+  if (providerPref !== 'local_hash_only' && providerPref !== 'gemini') {
+    try {
+      const localRes = await callLocalEmbedding(text);
+      if (localRes && Array.isArray(localRes.vector)) {
+        return {
+          vector: projectVectorToDim(localRes.vector, EMBEDDING_DIM),
+          model: localRes.model,
+          provider: localRes.provider,
+        };
+      }
+    } catch {
+      // Bỏ qua nhanh sang nhánh tiếp theo
+    }
+  }
+
+  // 2. Chỉ gọi Cloud Embedding khi tắt chế độ Air-Gapped Strict và có GEMINI_API_KEY
+  const policy = getLocalAiPolicy();
+  const apiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  if (apiKey && providerPref !== 'local' && !policy.airGappedStrict) {
     const model = process.env.GEMINI_EMBEDDING_MODEL || 'text-embedding-004';
     try {
       const controller = new AbortController();
