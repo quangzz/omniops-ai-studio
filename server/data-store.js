@@ -151,8 +151,18 @@ export function loadKnowledgeBase() {
 /** Khởi tạo bản ghi dataset_state trong SQLite WAL (migrate từ file JSON cũ nếu có) */
 function ensureDatasetSeeded() {
   const db = getDb();
-  const existing = db.prepare('SELECT id FROM dataset_state WHERE id = 1').get();
-  if (existing) return;
+  const existing = db.prepare('SELECT id, tasks_json FROM dataset_state WHERE id = 1').get();
+  if (existing) {
+    // Tự nâng cấp nhẹ bộ đầu việc mẫu không dấu cũ sang tiếng Việt có dấu chuẩn Govi nếu chưa chỉnh tay
+    if (String(existing.tasks_json || '').includes('Doi soat vi Shopee thang 11 voi MISA')) {
+      const cleanTasks = loadDefaultTasks();
+      db.prepare('UPDATE dataset_state SET tasks_json = ?, updated_at = ? WHERE id = 1').run(
+        JSON.stringify(cleanTasks),
+        new Date().toISOString()
+      );
+    }
+    return;
+  }
 
   let seed = null;
   if (fs.existsSync(LEGACY_STATE_PATH)) {
@@ -375,4 +385,106 @@ export function mergeConnectorReviews(incomingReviews = [], sourceLabel = 'Live 
   });
 
   return { dataset: next, inserted, updated, total: merged.length };
+}
+
+/** Xử lý / chỉnh sửa 1 đơn hàng đối soát (tự khớp theo SOP hoặc cập nhật số liệu thủ công từ Kế toán/Kho) */
+export function resolveReconciliationOrder(orderId, payload = {}) {
+  const targetId = String(orderId || '').trim();
+  if (!targetId) throw new Error('Thiếu mã đơn hàng cần xử lý.');
+
+  const current = getActiveDataset();
+  let found = false;
+  const nextOrders = current.orders.map((order) => {
+    if (String(order.order_id || '').trim() !== targetId) return order;
+    found = true;
+
+    const doanhThu = Number(order.doanh_thu_don || 0);
+    const phiSan = Number(order.phi_san || 0);
+    const trangThai = String(order.trang_thai_san || 'COMPLETED').toUpperCase();
+
+    if (payload.action === 'manual_edit') {
+      return {
+        ...order,
+        ...(payload.tien_ve_vi !== undefined ? { tien_ve_vi: Number(payload.tien_ve_vi) } : {}),
+        ...(payload.doanh_thu_misa !== undefined ? { doanh_thu_misa: Number(payload.doanh_thu_misa) } : {}),
+        ...(payload.kho_da_nhap_hoan !== undefined
+          ? { kho_da_nhap_hoan: String(payload.kho_da_nhap_hoan).toUpperCase() === 'YES' ? 'YES' : 'NO' }
+          : {}),
+      };
+    }
+
+    // Chế độ auto_fix 1-click chuẩn SOP QT-KHO-01 & QT-KT-02
+    if (trangThai === 'RETURNED') {
+      return {
+        ...order,
+        kho_da_nhap_hoan: 'YES',
+      };
+    }
+    return {
+      ...order,
+      tien_ve_vi: doanhThu - phiSan,
+      doanh_thu_misa: doanhThu > 0 ? doanhThu : Number(order.doanh_thu_misa || 0),
+    };
+  });
+
+  if (!found) throw new Error(`Không tìm thấy đơn hàng ${targetId} trong dữ liệu đối soát.`);
+  return saveActiveDataset({ ...current, orders: nextOrders });
+}
+
+/** Chốt xử lý toàn bộ các đơn lỗi đang tồn đọng về trạng thái KHOP_100% / HOAN_DA_NHAP_KHO */
+export function resolveAllErrorOrders() {
+  const current = getActiveDataset();
+  let resolvedCount = 0;
+  const nextOrders = current.orders.map((order) => {
+    const doanhThu = Number(order.doanh_thu_don || 0);
+    const phiSan = Number(order.phi_san || 0);
+    const tienVeVi = Number(order.tien_ve_vi || 0);
+    const misa = Number(order.doanh_thu_misa || 0);
+    const trangThai = String(order.trang_thai_san || 'COMPLETED').toUpperCase();
+    const nhapHoan = String(order.kho_da_nhap_hoan || 'NO').toUpperCase();
+
+    if (trangThai === 'RETURNED') {
+      if (nhapHoan !== 'YES') {
+        resolvedCount += 1;
+        return { ...order, kho_da_nhap_hoan: 'YES' };
+      }
+      return order;
+    }
+
+    const lech = tienVeVi + phiSan - doanhThu;
+    if (misa === 0 || lech !== 0) {
+      resolvedCount += 1;
+      return {
+        ...order,
+        tien_ve_vi: doanhThu - phiSan,
+        doanh_thu_misa: doanhThu,
+      };
+    }
+    return order;
+  });
+
+  const updated = saveActiveDataset({ ...current, orders: nextOrders });
+  return { dataset: updated, resolvedCount };
+}
+
+/** Cập nhật trạng thái hoặc gia hạn hạn chót cho 1 đầu việc phòng ban */
+export function updateDepartmentTask(taskId, patch = {}) {
+  const targetId = String(taskId || '').trim();
+  if (!targetId) throw new Error('Thiếu mã đầu việc cần cập nhật.');
+
+  const current = getActiveDataset();
+  let found = false;
+  const nextTasks = current.tasks.map((t) => {
+    if (String(t.task_id || '').trim() !== targetId) return t;
+    found = true;
+    return {
+      ...t,
+      ...(patch.trang_thai ? { trang_thai: String(patch.trang_thai).trim().toUpperCase() } : {}),
+      ...(patch.han_chot ? { han_chot: String(patch.han_chot).trim() } : {}),
+      ...(patch.ten_viec ? { ten_viec: String(patch.ten_viec).trim() } : {}),
+    };
+  });
+
+  if (!found) throw new Error(`Không tìm thấy đầu việc ${targetId}.`);
+  return saveActiveDataset({ ...current, tasks: nextTasks });
 }

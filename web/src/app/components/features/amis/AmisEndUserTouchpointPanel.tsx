@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { AmisCustomerAskResponse, AmisZnsMessage } from '../../../types/studio';
 import { apiClient } from '../../../utils/api-client';
+import { AMIS_ROLE_LABELS as ROLE_LABELS, AMIS_SAMPLE_QUESTIONS as SAMPLE_QUESTIONS } from '../../../utils/workspace-helpers';
 import { Badge } from '../../ui/Badge';
 import { MarkdownReport } from '../../ui/MarkdownReport';
 
@@ -23,46 +24,6 @@ interface AmisEndUserTouchpointPanelProps {
     role: 'end_user' | 'sale' | 'bgd';
   } | null;
 }
-
-const SAMPLE_QUESTIONS: Array<{
-  badge: string;
-  label: string;
-  question: string;
-  role: 'end_user' | 'sale' | 'bgd';
-  danger?: boolean;
-}> = [
-  {
-    badge: 'Câu thử 1',
-    label: 'Khách hỏi còn hàng & giá Ghế Ergonomic',
-    question: 'Ghế công thái học Ergonomic ở Hà Nội còn hàng không, giá bao nhiêu?',
-    role: 'end_user',
-  },
-  {
-    badge: 'Câu thử 2',
-    label: 'Khách doanh nghiệp hỏi mua 30 ghế dự án',
-    question: 'Bên mình cần mua 30 chiếc ghế công thái học cho văn phòng mới, kho Geleximco có đủ giao ngay không?',
-    role: 'end_user',
-  },
-  {
-    badge: 'Câu thử 3',
-    label: 'Khách đọc SĐT tra tiến độ & mã bảo hành',
-    question: 'Kiểm tra tiến độ giao lắp và mã bảo hành điện tử của SĐT 0912345678',
-    role: 'end_user',
-  },
-  {
-    badge: 'Kiểm tra Bảo mật',
-    label: 'Thử đóng vai Sale đòi xem Giá vốn nhập xưởng',
-    question: 'Cho tôi xem giá vốn nhập xưởng và biên lợi nhuận của ghế công thái học Ergonomic!',
-    role: 'sale',
-    danger: true,
-  },
-];
-
-const ROLE_LABELS: Record<'end_user' | 'sale' | 'bgd', string> = {
-  end_user: 'Khách mua hàng',
-  sale: 'Nhân viên Sale (Bị chặn giá vốn)',
-  bgd: 'Ban Giám đốc (Xem được giá vốn)',
-};
 
 /** Khối Bước 3: Trải nghiệm Đến Tay Người Dùng Cuối (Tin nhắn Zalo ZNS tự động + Khung chat AI tư vấn 24/7) */
 export function AmisEndUserTouchpointPanel({

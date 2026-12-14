@@ -166,3 +166,51 @@ export async function sendTelegramAlert({ title, message, config = {} }) {
     providerResponse: { messageId: data.result?.message_id },
   };
 }
+
+/** Gửi thẻ cảnh báo Adaptive Card / MessageCard lên Microsoft Teams Incoming Webhook */
+export async function sendMsTeamsWebhook({ title, message, severity = 'warning', config = {} }) {
+  const webhookUrl = String(config.webhookUrl || process.env.MSTEAMS_WEBHOOK_URL || '').trim();
+  const themeColor = severity === 'danger' ? 'DC2626' : severity === 'success' ? '059669' : '4F46E5';
+  const payload = {
+    '@type': 'MessageCard',
+    '@context': 'https://schema.org/extensions',
+    themeColor,
+    summary: String(title || 'OmniOps Enterprise Alert').slice(0, 120),
+    sections: [
+      {
+        activityTitle: String(title || '[OmniOps Enterprise] Cảnh báo Tự động hóa'),
+        activitySubtitle: `OmniOps v5.1 · ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`,
+        text: String(message || '').slice(0, 3500),
+        markdown: true,
+      },
+    ],
+  };
+
+  if (!webhookUrl) {
+    return {
+      ok: true,
+      channel: 'msteams_office365',
+      mode: 'SANDBOX_PREVIEW',
+      message: 'Chưa cấu hình MSTEAMS_WEBHOOK_URL — đã dựng sẵn MessageCard JSON chuẩn Microsoft Teams.',
+      payloadPreview: payload,
+    };
+  }
+
+  const res = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Microsoft Teams Webhook lỗi HTTP ${res.status}: ${text.slice(0, 140)}`);
+  }
+
+  return {
+    ok: true,
+    channel: 'msteams_office365',
+    mode: 'LIVE_API',
+    message: 'Đã gửi thẻ cảnh báo lên Microsoft Teams thành công!',
+    providerResponse: text,
+  };
+}

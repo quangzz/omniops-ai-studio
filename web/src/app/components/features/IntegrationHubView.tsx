@@ -88,7 +88,7 @@ export function IntegrationHubView({ onDatasetUpdated }: IntegrationHubViewProps
       </div>
 
       {subTab === 'amis' ? (
-        <AmisNoApiBridgeView onDatasetUpdated={onDatasetUpdated} />
+        <AmisNoApiBridgeView sectionMode="ingestion" onDatasetUpdated={onDatasetUpdated} />
       ) : (
         <ConnectorsView onDatasetUpdated={onDatasetUpdated} />
       )}

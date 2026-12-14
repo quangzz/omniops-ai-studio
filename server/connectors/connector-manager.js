@@ -11,7 +11,7 @@ import { mergeConnectorOrders, mergeConnectorReviews } from '../data-store.js';
 import { trackEvent } from '../analytics-store.js';
 import { syncAppStoreConnectReviews, syncGooglePlayReviews } from './app-stores-connector.js';
 import { syncMisaPmsPosRecords, syncShopeeOrders, syncTikTokShopOrders } from './commerce-erp-connector.js';
-import { sendLarkWebhook, sendSlackWebhook, sendTelegramAlert } from './notification-connector.js';
+import { sendLarkWebhook, sendMsTeamsWebhook, sendSlackWebhook, sendTelegramAlert } from './notification-connector.js';
 import { isGmailOAuthConfigured } from './gmail-oauth-connector.js';
 
 const SECRET_KEYS = new Set([
@@ -366,31 +366,96 @@ export async function syncConnector(connectorId, { forceSandbox = false } = {}) 
     }
 
     if (['website_crm_webhook', 'shipping_logistics', 'einvoice_xml_nas', 'zalo_oa_zns'].includes(connectorId)) {
-      const sampleCount = connectorId === 'einvoice_xml_nas' ? 6 : connectorId === 'website_crm_webhook' ? 4 : 3;
-      const modeLabel = forceSandbox || !hasLiveCredentials(connectorId, rawCfg) ? 'SANDBOX_SIMULATION' : 'LIVE_API';
-      const msgMap = {
-        website_crm_webhook: `Đồng bộ ${sampleCount} đơn/lead B2B từ Website & CRM (${rawCfg.platform || 'WORDPRESS_PANCAKE'}) kèm cập nhật tồn kho 2 miền HN–HCM.`,
-        shipping_logistics: `Cập nhật trạng thái ${sampleCount} vận đơn giao lắp từ đối tác ${rawCfg.carrier || 'GHTK_VTP'} (sẵn sàng kích hoạt Zalo bảo hành).`,
-        einvoice_xml_nas: `Quét Watch Folder NAS (${rawCfg.nasFolderPath || 'data/amis_watch_inbox'}): xử lý ${sampleCount} chứng từ MISA/XML đầu vào.`,
-        zalo_oa_zns: `Kiểm tra hạn mức Zalo OA & đồng bộ ${sampleCount} trạng thái gửi ZNS Bảo hành thành công.`,
-      };
-      const msg = msgMap[connectorId] || 'Đồng bộ thành công.';
+      const canLive = !forceSandbox && hasLiveCredentials(connectorId, rawCfg);
+      let modeLabel = canLive ? 'LIVE_API' : 'SANDBOX_SIMULATION';
+      let itemsProcessed = connectorId === 'einvoice_xml_nas' ? 6 : connectorId === 'website_crm_webhook' ? 4 : 3;
+      let detail = { platform: rawCfg.platform || rawCfg.carrier || rawCfg.invoiceProvider || 'ENTERPRISE' };
+      let msg = '';
+
+      if (canLive && connectorId === 'zalo_oa_zns') {
+        const oaToken = String(rawCfg.accessToken || process.env.ZALO_OA_ACCESS_TOKEN || '').trim();
+        const res = await fetch('https://business.openapi.zalo.me/template/all?offset=0&limit=10', {
+          headers: { access_token: oaToken },
+          signal: AbortSignal.timeout(6000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || (data.error && Number(data.error) !== 0)) {
+          throw new Error(data.message || `Zalo OA ZNS trả lỗi HTTP ${res.status}`);
+        }
+        const templates = Array.isArray(data.data) ? data.data : [];
+        itemsProcessed = templates.length;
+        detail = { templates: templates.slice(0, 5).map((t) => t.templateId) };
+        msg = `Zalo OA ZNS LIVE: xác thực thành công, phát hiện ${templates.length} mẫu tin ZNS đã duyệt.`;
+      } else if (canLive && (connectorId === 'website_crm_webhook' || connectorId === 'shipping_logistics')) {
+        const endpointUrl = String(
+          rawCfg.endpointUrl ||
+            (connectorId === 'website_crm_webhook' ? process.env.WEBSITE_CRM_API_URL : process.env.SHIPPING_API_URL) ||
+            ''
+        ).trim();
+        const apiKey = String(
+          rawCfg.apiKey ||
+            (connectorId === 'website_crm_webhook' ? process.env.WEBSITE_CRM_API_KEY : process.env.SHIPPING_API_KEY) ||
+            ''
+        ).trim();
+        const res = await fetch(endpointUrl, {
+          headers: { Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey, Accept: 'application/json' },
+          signal: AbortSignal.timeout(7000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(`${connectorId} trả lỗi HTTP ${res.status}`);
+        const list = Array.isArray(data) ? data : Array.isArray(data.items) ? data.items : Array.isArray(data.data) ? data.data : [];
+        itemsProcessed = list.length || 1;
+        msg = `Kết nối LIVE ${endpointUrl}: đồng bộ thành công ${itemsProcessed} bản ghi thực tế.`;
+      } else if (connectorId === 'einvoice_xml_nas') {
+        const fsMod = await import('node:fs');
+        const pathMod = await import('node:path');
+        const folder = String(rawCfg.nasFolderPath || process.env.AMIS_WATCH_FOLDER || 'data/amis_watch_inbox').trim();
+        const absDir = pathMod.isAbsolute(folder) ? folder : pathMod.resolve(process.cwd(), '..', folder);
+        const xmlFiles = fsMod.existsSync(absDir)
+          ? fsMod.readdirSync(absDir).filter((f) => f.toLowerCase().endsWith('.xml'))
+          : [];
+        if (xmlFiles.length > 0) {
+          modeLabel = 'LIVE_NAS_XML';
+          const parsedInvoices = xmlFiles.slice(0, 20).map((fn) => {
+            const rawXml = fsMod.readFileSync(pathMod.join(absDir, fn), 'utf8');
+            const pick = (tag) => (rawXml.match(new RegExp(`<${tag}>([^<]+)</${tag}>`, 'i'))?.[1] || '').trim();
+            return { file: fn, invoiceNo: pick('SHDon') || fn, sellerTaxCode: pick('MST'), totalVnd: Number(pick('TgTTTBSo') || 0) };
+          });
+          itemsProcessed = parsedInvoices.length;
+          detail = { folder: absDir, parsedInvoices };
+          msg = `Quét NAS thực tế (${absDir}): đọc thành công ${parsedInvoices.length} hóa đơn điện tử XML.`;
+        } else {
+          modeLabel = 'SANDBOX_SIMULATION';
+          msg = `Watch Folder NAS (${folder}) hiện trống file .xml — đã chạy kiểm tra Sandbox (${itemsProcessed} chứng từ mẫu).`;
+        }
+      }
+
+      if (!msg) {
+        const fallbackMap = {
+          website_crm_webhook: `Đồng bộ ${itemsProcessed} đơn/lead B2B từ Website & CRM (${rawCfg.platform || 'WORDPRESS_PANCAKE'}) kèm cập nhật tồn kho 2 miền HN–HCM.`,
+          shipping_logistics: `Cập nhật trạng thái ${itemsProcessed} vận đơn giao lắp từ đối tác ${rawCfg.carrier || 'GHTK_VTP'} (sẵn sàng kích hoạt Zalo bảo hành).`,
+          zalo_oa_zns: `Kiểm tra hạn mức Zalo OA & đồng bộ ${itemsProcessed} trạng thái gửi ZNS Bảo hành (Sandbox).`,
+        };
+        msg = fallbackMap[connectorId] || 'Đồng bộ thành công.';
+      }
+
       recordSyncLog({
         connectorId,
         direction: 'INBOUND',
         mode: modeLabel,
         status: 'SUCCESS',
-        itemsProcessed: sampleCount,
+        itemsProcessed,
         message: msg,
-        detail: { platform: rawCfg.platform || rawCfg.carrier || rawCfg.invoiceProvider || 'ENTERPRISE' },
+        detail,
       });
-      trackEvent('connector_sync', { connectorId, mode: modeLabel, count: sampleCount });
+      trackEvent('connector_sync', { connectorId, mode: modeLabel, count: itemsProcessed });
 
       return {
         ok: true,
         connectorId,
         mode: modeLabel,
-        itemsFetched: sampleCount,
+        itemsFetched: itemsProcessed,
+        detail,
         message: msg,
       };
     }
@@ -425,6 +490,8 @@ export async function dispatchChatOpsAlert({ channels = ['lark_webhook'], title,
         result = await sendSlackWebhook({ title, message, config: rawCfg });
       } else if (ch === 'telegram_bot') {
         result = await sendTelegramAlert({ title, message, config: rawCfg });
+      } else if (ch === 'msteams_office365') {
+        result = await sendMsTeamsWebhook({ title, message, severity, config: rawCfg });
       } else {
         continue;
       }

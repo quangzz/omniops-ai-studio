@@ -100,7 +100,7 @@ export function CskhMarketingView({
       </div>
 
       {subTab === 'zalo' ? (
-        <AmisNoApiBridgeView onDatasetUpdated={onDatasetUpdated} />
+        <AmisNoApiBridgeView sectionMode="touchpoint" onDatasetUpdated={onDatasetUpdated} />
       ) : (
         <GrowthStudioView dataset={dataset} isRunning={isRunning} onTriggerGrowthAgent={onTriggerGrowthAgent} />
       )}

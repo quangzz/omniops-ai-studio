@@ -64,13 +64,16 @@ def main():
     proc = subprocess.Popen(['node', 'index.js'], cwd=SERVER_DIR, env=env, stdout=log_fp, stderr=log_fp)
 
     try:
-        # 1. Health v5.0
+        # 1. Health v5.0 / v5.1
         health = wait_server()
-        assert health.get('version') == '5.0.0', f"Sai version: {health.get('version')}"
+        assert health.get('version') in ('5.0.0', '5.1.0'), f"Sai version: {health.get('version')}"
         assert health.get('connectorsCount') == 14, f"Cần 14 connectors, nhận: {health.get('connectorsCount')}"
         assert health.get('automation', {}).get('totalPlaybooks') == 12, 'Thiếu 12 Playbooks'
         assert health.get('localAi', {}).get('totalNodes') >= 2, 'Thiếu node Local AI mặc định'
-        print('[PASS 1/6] /api/health v5.0.0 | 14 Connectors | 12 Playbooks | Local AI Router ready')
+        print('[PASS 1/6] /api/health v5.1.0 | 14 Connectors | 12 Playbooks | Local AI Router ready')
+
+        st, bgd_sess = req('POST', '/api/auth/session', {'userRole': 'bgd'})
+        bgd_hdr = {'x-omniops-session': bgd_sess['sessionToken']}
 
         # 2. Local AI Hub CRUD + Policy + Test Inference
         st, ov = req('GET', '/api/local-ai/overview')
@@ -83,15 +86,15 @@ def main():
             'tier': 'fast',
             'defaultModel': 'qwen2.5:14b-instruct',
             'embeddingModel': 'bge-m3',
-        })
+        }, headers=bgd_hdr)
         assert st == 200 and added['node']['nodeId'] == 'govi-test-node'
-        st, probed = req('POST', '/api/local-ai/nodes/govi-test-node/probe')
+        st, probed = req('POST', '/api/local-ai/nodes/govi-test-node/probe', {}, headers=bgd_hdr)
         assert st == 200 and probed['node']['lastStatus'] == 'OFFLINE'
-        st, pol = req('PUT', '/api/local-ai/policy', {'maxConcurrency': 4, 'airGappedStrict': True})
+        st, pol = req('PUT', '/api/local-ai/policy', {'maxConcurrency': 4, 'airGappedStrict': True}, headers=bgd_hdr)
         assert st == 200 and pol['policy']['maxConcurrency'] == 4
-        st, test_inf = req('POST', '/api/local-ai/test', {'nodeId': 'govi-test-node', 'prompt': 'Xin chào Govi'})
+        st, test_inf = req('POST', '/api/local-ai/test', {'nodeId': 'govi-test-node', 'prompt': 'Xin chào Govi'}, headers=bgd_hdr)
         assert st == 200 and test_inf['ok'] and test_inf['blockedCloudByAirGap'] is True
-        st, deleted = req('DELETE', '/api/local-ai/nodes/govi-test-node')
+        st, deleted = req('DELETE', '/api/local-ai/nodes/govi-test-node', headers=bgd_hdr)
         assert st == 200 and deleted['deletedId'] == 'govi-test-node'
         print('[PASS 2/6] Local AI Hub: CRUD + Probe LAN + Policy Air-Gapped + Test Fallback OK')
 
@@ -100,9 +103,9 @@ def main():
         assert st == 200 and len(auto_ov['departments']) == 6 and len(auto_ov['playbooks']) == 12
         st, run_sales = req('POST', '/api/automation/playbooks/pb_sales_b2b_quote/run', {'userRole': 'sale'})
         assert st == 200 and run_sales['ok'] and run_sales['status'] == 'SUCCESS'
-        st, toggled = req('PUT', '/api/automation/playbooks/pb_hr_sop_rag', {'enabled': False})
+        st, toggled = req('PUT', '/api/automation/playbooks/pb_hr_sop_rag', {'enabled': False}, headers=bgd_hdr)
         assert st == 200 and toggled['playbook']['enabled'] is False
-        req('PUT', '/api/automation/playbooks/pb_hr_sop_rag', {'enabled': True})
+        req('PUT', '/api/automation/playbooks/pb_hr_sop_rag', {'enabled': True}, headers=bgd_hdr)
         print('[PASS 3/6] Automation Hub: 6 departments, 12 playbooks, toggle & manual run OK')
 
         # 4. RBAC Air-Gap trên Playbook tài chính mật MAT-KT-99

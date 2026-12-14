@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { getDb } from '../storage/db.js';
 import { trackEvent } from '../analytics-store.js';
+import { validateSafeLocalAiUrl } from '../auth/route-guards.js';
 
 const DEFAULT_LOCAL_AI_NODES = [
   {
@@ -270,9 +271,7 @@ export function upsertLocalAiNode(payload = {}) {
   if (!name || !baseUrl || !defaultModel) {
     throw new Error('Vui lòng nhập đầy đủ Tên máy chủ, Địa chỉ URL mạng LAN và Tên Model mặc định.');
   }
-  if (!/^https?:\/\//i.test(baseUrl)) {
-    throw new Error('Địa chỉ máy chủ AI phải bắt đầu bằng http:// hoặc https://');
-  }
+  const safeBaseUrl = validateSafeLocalAiUrl(baseUrl, { airGappedStrict: getLocalAiPolicy().airGappedStrict });
 
   const existing = db.prepare('SELECT * FROM local_ai_nodes WHERE node_id = ?').get(nodeId);
   let nextApiKey = existing?.api_key || '';
@@ -307,7 +306,7 @@ export function upsertLocalAiNode(payload = {}) {
     nodeId,
     name,
     protocol,
-    baseUrl,
+    safeBaseUrl,
     nextApiKey,
     tier,
     defaultModel,
@@ -356,7 +355,7 @@ export async function probeLocalAiNode(nodeId) {
   const row = db.prepare('SELECT * FROM local_ai_nodes WHERE node_id = ?').get(String(nodeId || '').trim());
   if (!row) throw new Error(`Không tìm thấy máy chủ AI: ${nodeId}`);
 
-  const baseUrl = String(row.base_url).replace(/\/+$/, '');
+  const baseUrl = validateSafeLocalAiUrl(String(row.base_url), { airGappedStrict: getLocalAiPolicy().airGappedStrict });
   const probeUrl = row.protocol === 'ollama' ? `${baseUrl}/api/tags` : `${baseUrl}/models`;
   const headers = { Accept: 'application/json' };
   if (row.api_key) headers.Authorization = `Bearer ${row.api_key}`;

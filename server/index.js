@@ -24,12 +24,21 @@ import {
   signLegacyAdminToken,
   verifyAdminPin,
 } from './auth/sso-service.js';
+import { requireInternalOnly, requireRoleAccess } from './auth/route-guards.js';
 import { VALID_ROLES } from './auth/user-store.js';
 import { isGmailOAuthConfigured } from './connectors/gmail-oauth-connector.js';
 import { getRawConnectorConfig, listConnectors } from './connectors/connector-manager.js';
 
 import { createJobLogger, listJobs, readJobDetails } from './job-logger.js';
-import { getActiveDataset, REPORTS_DIR, switchPreset, uploadCsvDataset } from './data-store.js';
+import {
+  getActiveDataset,
+  REPORTS_DIR,
+  resolveAllErrorOrders,
+  resolveReconciliationOrder,
+  switchPreset,
+  updateDepartmentTask,
+  uploadCsvDataset,
+} from './data-store.js';
 import { analyzeAppReviews, buildCsvReport, evaluateTasks, reconcileOrders } from './deterministic-engine.js';
 import { checkN8nHealth, executeMultiAgentViaN8n } from './n8n-client.js';
 import { dispatchCsvReportEmail } from './email-service.js';
@@ -55,6 +64,7 @@ import { createAutomationRouter } from './routes/automation-routes.js';
 import { initAmisBridgeSchema, startAmisFolderWatcher } from './connectors/amis-noapi-bridge.js';
 import { getLocalAiOverview, initLocalAiSchema } from './ai/local-ai-router.js';
 import { getAutomationOverview, initAutomationSchema } from './automation/playbook-engine.js';
+import { startAutomationScheduler } from './automation/cron-scheduler.js';
 
 const PORT = Number(process.env.API_PORT || 3001);
 
@@ -76,7 +86,7 @@ function isAllowedCorsOrigin(origin) {
 app.use(
   cors({
     origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)),
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -89,13 +99,28 @@ app.use(
   })
 );
 app.options('*', cors());
-app.use(express.json({ limit: '6mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  })
+);
 
-// Bộ giới hạn tần suất gọi API theo IP (In-Memory Sliding Window Rate Limiter) chống spam LLM & RPA
+// Bộ giới hạn tần suất gọi API theo IP (Sliding Window Rate Limiter) chống spam LLM & RPA + tự dọn RAM mỗi 60s
 const rateBuckets = new Map();
+const ratePruneTimer = setInterval(() => {
+  const cutoff = Date.now() - 120_000;
+  for (const [k, v] of rateBuckets.entries()) {
+    if (v.windowStart < cutoff) rateBuckets.delete(k);
+  }
+}, 60_000);
+if (typeof ratePruneTimer.unref === 'function') ratePruneTimer.unref();
+
 app.use('/api', (req, res, next) => {
   const clientIp = String(req.headers['cf-connecting-ip'] || req.ip || 'local');
-  const isHeavy = req.path === '/run-agent' || req.path === '/amis-bridge/run-rpa-pull';
+  const isHeavy = req.path === '/agent/run' || req.path === '/amis-bridge/run-rpa-pull';
   const bucketKey = `${clientIp}:${isHeavy ? 'heavy' : 'std'}`;
   const maxReqs = isHeavy ? 25 : 240;
   const now = Date.now();
@@ -209,7 +234,7 @@ app.get('/api/health', async (_req, res) => {
 
   res.json({
     ok: true,
-    version: '5.0.0',
+    version: '5.1.0',
     service: 'omniops-ai-studio-erp-gateway',
     timestamp: new Date().toISOString(),
     n8n,
@@ -229,8 +254,8 @@ app.get('/api/health', async (_req, res) => {
   });
 });
 
-/** 2. Endpoint nội bộ để các n8n ToolCode fallback đọc dataset sống khi chạy trực tiếp từ n8n Chat */
-app.get('/api/internal/context', (_req, res) => {
+/** 2. Endpoint nội bộ để các n8n ToolCode fallback đọc dataset sống khi chạy trực tiếp từ n8n Chat (chỉ nội bộ LAN) */
+app.get('/api/internal/context', requireInternalOnly, (_req, res) => {
   const dataset = getActiveDataset();
   res.json({ ok: true, activeRole: 'bgd', ...dataset });
 });
@@ -307,6 +332,73 @@ app.post('/api/dataset/preset', (req, res) => {
     res.status(400).json({ ok: false, message: err.message });
   }
 });
+
+/** 5b. Xử lý / chỉnh sửa 1 đơn hàng lệch đối soát (1-click chuẩn SOP hoặc sửa số liệu thủ công) */
+app.post(
+  '/api/dataset/orders/:orderId/resolve',
+  requireRoleAccess(['bgd', 'ke_toan', 'kho', 'sale'], 'xử lý đối soát đơn hàng'),
+  (req, res) => {
+    try {
+      const updated = resolveReconciliationOrder(req.params.orderId, req.body || {});
+      const recOrders = reconcileOrders(updated.orders);
+      trackEvent('order_resolved', { orderId: req.params.orderId, action: req.body?.action || 'auto_fix', role: req.auth?.role });
+      res.json({
+        ok: true,
+        message: `Đã xử lý đối soát đơn ${req.params.orderId} thành công! (Còn ${recOrders.summary.errorOrders} đơn cần xử lý).`,
+        orders: recOrders.items,
+        ordersSummary: recOrders.summary,
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  }
+);
+
+/** 5c. Chốt xử lý hàng loạt tất cả các đơn lỗi đang tồn đọng về sạch lỗi (0 lỗi) */
+app.post(
+  '/api/dataset/orders/resolve-all',
+  requireRoleAccess(['bgd', 'ke_toan'], 'chốt đối soát hàng loạt'),
+  (req, res) => {
+    try {
+      const { dataset: updated, resolvedCount } = resolveAllErrorOrders();
+      const recOrders = reconcileOrders(updated.orders);
+      trackEvent('orders_resolved_all', { resolvedCount, role: req.auth?.role });
+      res.json({
+        ok: true,
+        resolvedCount,
+        message:
+          resolvedCount > 0
+            ? `Đã chốt xử lý sạch toàn bộ ${resolvedCount} đơn lỗi đối soát (0/${recOrders.summary.totalOrders} lỗi)!`
+            : 'Toàn bộ đơn hàng hiện đã khớp 100%, không còn đơn lỗi.',
+        orders: recOrders.items,
+        ordersSummary: recOrders.summary,
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  }
+);
+
+/** 5d. Đánh dấu Hoàn thành hoặc gia hạn hạn chót cho 1 đầu việc phòng ban */
+app.patch(
+  '/api/dataset/tasks/:taskId',
+  requireRoleAccess(['bgd', 'ke_toan', 'kho', 'sale', 'marketing', 'product_growth'], 'cập nhật trạng thái đầu việc'),
+  (req, res) => {
+    try {
+      const updated = updateDepartmentTask(req.params.taskId, req.body || {});
+      const evalTasks = evaluateTasks(updated.tasks);
+      trackEvent('task_updated', { taskId: req.params.taskId, status: req.body?.trang_thai, role: req.auth?.role });
+      res.json({
+        ok: true,
+        message: `Đã cập nhật đầu việc ${req.params.taskId} (Còn ${evalTasks.summary.urgentTasks}/${evalTasks.summary.totalTasks} việc gấp).`,
+        tasks: evalTasks.items,
+        tasksSummary: evalTasks.summary,
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  }
+);
 
 /** 6. Chạy đội hình Multi-Agent qua Queue Engine (hỗ trợ cả sync mặc định và async=true trả 202 Accepted) */
 app.post('/api/agent/run', async (req, res) => {
@@ -590,12 +682,13 @@ async function bootstrapServer() {
   initLocalAiSchema();
   initAutomationSchema();
   startAmisFolderWatcher();
+  startAutomationScheduler();
   await initQueueEngine();
   await syncKnowledgeIndex();
   registerQueueProcessor(processAgentQueueJob);
 
   app.listen(PORT, () => {
-    console.log(`[DEBUG][api-gateway] OmniOps Enterprise Automation & ERP v5.0 dang chay tai http://localhost:${PORT}`);
+    console.log(`[DEBUG][api-gateway] OmniOps Enterprise Automation & ERP v5.1 dang chay tai http://localhost:${PORT}`);
   });
 }
 

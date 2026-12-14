@@ -1,42 +1,42 @@
 [
   {
-    "task_id": "CNC-001",
-    "phong_ban": "Ke toan",
+    "task_id": "GV-001",
+    "phong_ban": "Kế toán",
     "nguoi_phu_trach": "Lan Anh",
-    "ten_viec": "Doi soat vi Shopee thang 11 voi MISA",
-    "han_chot": "2026-11-29",
+    "ten_viec": "Đối soát 3 chiều doanh thu sàn & công nợ B2B trên MISA AMIS",
+    "han_chot": "2026-12-12",
     "trang_thai": "DANG_LAM"
   },
   {
-    "task_id": "CNC-002",
-    "phong_ban": "Kho",
-    "nguoi_phu_trach": "Minh Tuan",
-    "ten_viec": "Kiem dem nhap kho 12 don hoan TikTok Shop",
-    "han_chot": "2026-11-30",
+    "task_id": "GV-002",
+    "phong_ban": "Kho vận",
+    "nguoi_phu_trach": "Minh Tuấn",
+    "ten_viec": "Kiểm đếm tồn kho Geleximco & nhập hoàn ghế công thái học theo QT-KHO-01",
+    "han_chot": "2026-12-13",
     "trang_thai": "CHUA_LAM"
   },
   {
-    "task_id": "CNC-003",
-    "phong_ban": "Marketing",
-    "nguoi_phu_trach": "Thu Ha",
-    "ten_viec": "Ra soat tu cam kich ban livestream 12/12",
-    "han_chot": "2026-12-03",
+    "task_id": "GV-003",
+    "phong_ban": "CSKH & Marketing",
+    "nguoi_phu_trach": "Thu Hà",
+    "ten_viec": "Rà soát tin Zalo ZNS bảo hành điện tử & kịch bản chiến dịch cuối năm",
+    "han_chot": "2026-12-14",
     "trang_thai": "DANG_LAM"
   },
   {
-    "task_id": "CNC-004",
-    "phong_ban": "Sale",
-    "nguoi_phu_trach": "Hoang Nam",
-    "ten_viec": "Cap nhat bang gia combo thang 12 len Lark",
-    "han_chot": "2026-11-28",
+    "task_id": "GV-004",
+    "phong_ban": "Kinh doanh B2B",
+    "nguoi_phu_trach": "Hoàng Nam",
+    "ten_viec": "Chốt báo giá 20 ghế Ergonomic dự án CMC & giữ chỗ kho Miền Bắc",
+    "han_chot": "2026-12-11",
     "trang_thai": "HOAN_THANH"
   },
   {
-    "task_id": "CNC-005",
+    "task_id": "GV-005",
     "phong_ban": "HCNS",
-    "nguoi_phu_trach": "Ngoc Mai",
-    "ten_viec": "Gui lich danh gia thu viec nhan su thang 11",
-    "han_chot": "2026-11-29",
+    "nguoi_phu_trach": "Ngọc Mai",
+    "ten_viec": "Cập nhật bộ nội quy SOP nội bộ lên Kho tri thức Local AI RAG",
+    "han_chot": "2026-12-13",
     "trang_thai": "CHUA_LAM"
   }
 ]

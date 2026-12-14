@@ -232,7 +232,17 @@ export function createSalesOrder(input, actor) {
   });
 
   trackEvent('erp_sales_order_created', { orderId, channel, autoConfirm, role: actor?.role });
-  return listSalesOrders({ userRole: actor?.role || 'sale', limit: 100 }).find((o) => o.id === orderId);
+  const createdOrder = listSalesOrders({ userRole: actor?.role || 'sale', limit: 100 }).find((o) => o.id === orderId);
+  if (autoConfirm && createdOrder) {
+    setImmediate(() => {
+      import('../automation/playbook-engine.js')
+        .then((m) =>
+          m.emitAutomationEvent('order.confirmed', { orderNo: createdOrder.orderNo, channel }, { userRole: actor?.role || 'sale', source: 'ERP_OMS_AUTO' })
+        )
+        .catch(() => {});
+    });
+  }
+  return createdOrder;
 }
 
 /** Chuyển trạng thái Đơn hàng OMS nguyên tử (confirm -> fulfill -> return | cancel) */
@@ -373,5 +383,15 @@ export function transitionSalesOrder(orderId, action, actor) {
 
   trackEvent('erp_sales_order_transition', { orderId, action: act, nextStatus: summary.nextStatus });
   const updated = listSalesOrders({ userRole: actor?.role || 'sale', limit: 100 }).find((o) => o.id === orderId);
+  if (summary.nextStatus === 'CONFIRMED' || summary.nextStatus === 'FULFILLED') {
+    const topic = summary.nextStatus === 'CONFIRMED' ? 'order.confirmed' : 'order.delivered';
+    setImmediate(() => {
+      import('../automation/playbook-engine.js')
+        .then((m) =>
+          m.emitAutomationEvent(topic, { orderNo: summary.orderNo, voucherNo: summary.voucherNo }, { userRole: actor?.role || 'sale', source: 'ERP_OMS_AUTO' })
+        )
+        .catch(() => {});
+    });
+  }
   return { ok: true, order: updated, ...summary };
 }

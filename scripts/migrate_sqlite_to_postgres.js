@@ -20,12 +20,19 @@ const requireFromServer = createRequire(path.join(ROOT_DIR, 'server', 'package.j
 const SQLITE_PATH = process.env.SQLITE_DB_PATH || path.join(ROOT_DIR, 'data', 'omniops.sqlite');
 const DRY_RUN = process.argv.includes('--dry-run');
 
-// Toàn bộ các bảng nghiệp vụ ERP v4.2 cần migrate sang PostgreSQL (theo đúng thứ tự khóa ngoại logic)
+// Toàn bộ 29 bảng nghiệp vụ ERP, AMIS Bridge, Local AI & Automation v5.1 cần migrate sang PostgreSQL
 const ERP_TABLES = [
   'users',
   'admin_config',
   'knowledge_docs',
   'connector_configs',
+  'local_ai_nodes',
+  'local_ai_settings',
+  'automation_playbooks',
+  'automation_runs',
+  'amis_sku_mappings',
+  'customer_zns_outbox',
+  'amis_bridge_runs',
   'warehouses',
   'products',
   'product_bom_items',

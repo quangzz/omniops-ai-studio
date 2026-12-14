@@ -13,97 +13,18 @@ import type {
   UserRole,
 } from './types/studio';
 import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
+import { checkIsAdminPath, readInitialTab, readInitialTheme } from './utils/workspace-helpers';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
-import { WorkspaceDashboardView } from './components/features/WorkspaceDashboardView';
+import { WorkspaceMainView } from './components/layout/WorkspaceMainView';
 import { AiCopilotDrawer } from './components/features/AiCopilotDrawer';
 import { EmailReportModal } from './components/features/EmailReportModal';
 import { AuthLoginModal } from './components/features/AuthLoginModal';
 
-// Code-Splitting cho từng phân hệ phòng ban & hạ tầng giúp mở trang cực nhanh
-const ErpInventoryView = lazy(() =>
-  import('./components/features/erp/ErpInventoryView').then((m) => ({ default: m.ErpInventoryView }))
-);
-const ErpOperationsView = lazy(() =>
-  import('./components/features/erp/ErpOperationsView').then((m) => ({ default: m.ErpOperationsView }))
-);
-const FinanceDepartmentView = lazy(() =>
-  import('./components/features/DepartmentViews').then((m) => ({ default: m.FinanceDepartmentView }))
-);
-const CskhMarketingView = lazy(() =>
-  import('./components/features/DepartmentViews').then((m) => ({ default: m.CskhMarketingView }))
-);
-const AutomationHubView = lazy(() =>
-  import('./components/features/AutomationHubView').then((m) => ({ default: m.AutomationHubView }))
-);
-const IntegrationHubView = lazy(() =>
-  import('./components/features/IntegrationHubView').then((m) => ({ default: m.IntegrationHubView }))
-);
-const LocalAiHubView = lazy(() =>
-  import('./components/features/LocalAiHubView').then((m) => ({ default: m.LocalAiHubView }))
-);
-const AnalyticsJobsView = lazy(() =>
-  import('./components/features/AnalyticsJobsView').then((m) => ({ default: m.AnalyticsJobsView }))
-);
-const CommandStudioView = lazy(() =>
-  import('./components/features/CommandStudioView').then((m) => ({ default: m.CommandStudioView }))
-);
-const AdminPanelView = lazy(() =>
-  import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
-);
+const AdminPanelView = lazy(() => import('./components/features/admin/AdminPanelView').then((m) => ({ default: m.AdminPanelView })));
 
-const LEGACY_TAB_MAP: Record<string, NavTab> = {
-  amis_bridge: 'integrations',
-  connectors: 'integrations',
-  architecture: 'local_ai',
-  erp_operations: 'dept_sales',
-  growth: 'dept_cskh',
-  data: 'erp_finance',
-};
-
-const CANONICAL_TABS: NavTab[] = [
-  'dashboard',
-  'dept_sales',
-  'erp_inventory',
-  'dept_procurement',
-  'erp_finance',
-  'dept_cskh',
-  'automation',
-  'integrations',
-  'local_ai',
-  'analytics',
-  'command',
-];
-
-function TabLoader() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
-      <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
-      Đang tải không gian làm việc...
-    </div>
-  );
-}
-
-function checkIsAdminPath(): boolean {
-  return typeof window !== 'undefined' && window.location.pathname.toLowerCase().startsWith('/admin');
-}
-
-function readInitialTab(): NavTab {
-  if (typeof window === 'undefined') return 'dashboard';
-  const raw = new URLSearchParams(window.location.search).get('tab') || '';
-  if (LEGACY_TAB_MAP[raw]) return LEGACY_TAB_MAP[raw];
-  if (CANONICAL_TABS.includes(raw as NavTab)) return raw as NavTab;
-  return 'dashboard';
-}
-
-function readInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light';
-  const saved = window.localStorage.getItem('omniops_theme');
-  return saved === 'dark' ? 'dark' : 'light';
-}
-
-/** Thành phần gốc OmniOps v5.0: Giao diện 3 tầng gọn sạch theo Phòng ban + Light/Dark Mode + AI Copilot Drawer */
+/** Thành phần gốc OmniOps v5.1: Điều phối phiên, phân quyền RBAC, chế độ Sáng/Tối & bố cục 3 tầng */
 export function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => checkIsAdminPath());
   const [activeTab, setActiveTab] = useState<NavTab>(() => readInitialTab());
@@ -122,7 +43,6 @@ export function App() {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
 
-  // Áp dụng thuộc tính data-theme lên <html> và lưu lựa chọn Sáng/Tối
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem('omniops_theme', theme);
@@ -253,7 +173,14 @@ export function App() {
   if (isAdminRoute) {
     return (
       <ErrorBoundary>
-        <Suspense fallback={<TabLoader />}>
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center gap-2 py-20 text-xs text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+              Đang tải Quản trị...
+            </div>
+          }
+        >
           <div className="omni-content-surface min-h-screen">
             <AdminPanelView
               config={adminConfig}
@@ -308,61 +235,24 @@ export function App() {
             onOpenEmailModal={() => setEmailModalOpen(true)}
           />
 
-          <main className="omni-content-surface mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
-            {activeTab === 'dashboard' && (
-              <WorkspaceDashboardView
-                userRole={userRole}
-                health={health}
-                dataset={dataset}
-                onSelectTab={handleTabChange}
-                onOpenCopilot={() => setCopilotOpen(true)}
-              />
-            )}
-
-            <Suspense fallback={<TabLoader />}>
-              {activeTab === 'dept_sales' && (
-                <ErpOperationsView userRole={userRole} focusArea="sales" onDatasetUpdated={loadWorkspaceData} />
-              )}
-              {activeTab === 'erp_inventory' && (
-                <ErpInventoryView userRole={userRole} onDatasetUpdated={loadWorkspaceData} />
-              )}
-              {activeTab === 'dept_procurement' && (
-                <ErpOperationsView userRole={userRole} focusArea="procurement" onDatasetUpdated={loadWorkspaceData} />
-              )}
-              {activeTab === 'erp_finance' && (
-                <FinanceDepartmentView userRole={userRole} dataset={dataset} onDatasetUpdated={loadWorkspaceData} />
-              )}
-              {activeTab === 'dept_cskh' && (
-                <CskhMarketingView
-                  dataset={dataset}
-                  isRunning={isRunning}
-                  onDatasetUpdated={loadWorkspaceData}
-                  onTriggerGrowthAgent={(p) => void handleRunAgent(p, 'growth', 'product_growth', true)}
-                />
-              )}
-              {activeTab === 'automation' && (
-                <AutomationHubView userRole={userRole} onUpdated={loadWorkspaceData} />
-              )}
-              {activeTab === 'integrations' && <IntegrationHubView onDatasetUpdated={loadWorkspaceData} />}
-              {activeTab === 'local_ai' && <LocalAiHubView userRole={userRole} onUpdated={loadWorkspaceData} />}
-              {activeTab === 'analytics' && <AnalyticsJobsView />}
-              {activeTab === 'command' && (
-                <CommandStudioView
-                  mode={mode}
-                  executionMode={executionMode}
-                  onExecutionModeChange={setExecutionMode}
-                  userRole={userRole}
-                  scenarios={adminConfig?.scenarios}
-                  dataset={dataset}
-                  lastResult={lastResult}
-                  isRunning={isRunning}
-                  errorMsg={errorMsg}
-                  onRunAgent={(p, m, r) => void handleRunAgent(p, m, r, false)}
-                  onOpenEmailModal={() => setEmailModalOpen(true)}
-                />
-              )}
-            </Suspense>
-          </main>
+          <WorkspaceMainView
+            activeTab={activeTab}
+            userRole={userRole}
+            mode={mode}
+            executionMode={executionMode}
+            health={health}
+            dataset={dataset}
+            adminConfig={adminConfig}
+            lastResult={lastResult}
+            isRunning={isRunning}
+            errorMsg={errorMsg}
+            onSelectTab={handleTabChange}
+            onOpenCopilot={() => setCopilotOpen(true)}
+            onExecutionModeChange={setExecutionMode}
+            onDatasetUpdated={loadWorkspaceData}
+            onRunAgent={(p, m, r, d) => void handleRunAgent(p, m, r, d)}
+            onOpenEmailModal={() => setEmailModalOpen(true)}
+          />
         </div>
 
         <AiCopilotDrawer
@@ -381,12 +271,7 @@ export function App() {
           onOpenEmailModal={() => setEmailModalOpen(true)}
         />
 
-        <EmailReportModal
-          isOpen={emailModalOpen}
-          onClose={() => setEmailModalOpen(false)}
-          jobId={lastResult?.jobId}
-          mode={mode}
-        />
+        <EmailReportModal isOpen={emailModalOpen} onClose={() => setEmailModalOpen(false)} jobId={lastResult?.jobId} mode={mode} />
 
         <AuthLoginModal
           isOpen={loginModalOpen}

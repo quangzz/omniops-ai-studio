@@ -1049,12 +1049,44 @@ def build_multi_agent_api_workflow():
     }
 
 
+def build_local_lan_ai_variant(base_wf, local_url="http://192.168.1.50:8000/v1", fast_model="qwen2.5:14b-instruct", reasoning_model="Qwen/Qwen2.5-32B-Instruct"):
+    """Chuyển đổi 2 node LLM Gemini Cloud sang OpenAI-Compatible Local LAN Server (Ollama/vLLM/LM Studio) cho doanh nghiệp On-Premise."""
+    wf = json.loads(json.dumps(base_wf))
+    wf["id"] = "MultiAgentLocalAi01"
+    wf["name"] = "OmniOps Enterprise v5.1 - Multi-Agent On-Premise Local AI (LAN GPU)"
+    for node in wf["nodes"]:
+        if node.get("name") == "Gemini_Primary_3_1_Flash_Lite":
+            node["type"] = "@n8n/n8n-nodes-langchain.lmChatOpenAi"
+            node["typeVersion"] = 1.2
+            node["parameters"] = {
+                "model": {"__rl": True, "mode": "id", "value": fast_model},
+                "options": {"baseURL": local_url, "temperature": 0.2},
+            }
+            node["credentials"] = {"openAiApi": {"id": "LocalOfficeAiCred01", "name": "Office LAN Local AI (vLLM/Ollama)"}}
+        elif node.get("name") == "Gemini_Fallback_3_8_Flash":
+            node["type"] = "@n8n/n8n-nodes-langchain.lmChatOpenAi"
+            node["typeVersion"] = 1.2
+            node["parameters"] = {
+                "model": {"__rl": True, "mode": "id", "value": reasoning_model},
+                "options": {"baseURL": local_url, "temperature": 0.15},
+            }
+            node["credentials"] = {"openAiApi": {"id": "LocalOfficeAiCred01", "name": "Office LAN Local AI (vLLM/Ollama)"}}
+    return wf
+
+
 def main():
+    import os
     WF_DIR.mkdir(parents=True, exist_ok=True)
     wf = build_multi_agent_api_workflow()
     out_path = WF_DIR / "multi_agent_studio_api.json"
     out_path.write_text(json.dumps(wf, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[OK] Da tao workflow JSON: {out_path} ({len(wf['nodes'])} nodes)")
+
+    local_url = os.environ.get("LOCAL_AI_OPENAI_URL", "http://192.168.1.50:8000/v1")
+    local_wf = build_local_lan_ai_variant(wf, local_url=local_url)
+    local_path = WF_DIR / "multi_agent_studio_local_ai.json"
+    local_path.write_text(json.dumps(local_wf, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[OK] Da tao workflow On-Premise Local AI: {local_path} ({len(local_wf['nodes'])} nodes, baseURL={local_url})")
 
 
 if __name__ == "__main__":

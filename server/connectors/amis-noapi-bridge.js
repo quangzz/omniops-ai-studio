@@ -490,12 +490,76 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
     logger.updateStatus('SUCCESS', summary);
     trackEvent('amis_noapi_sync', { method, skusSynced: summary.skusSynced, ordersSynced: summary.ordersSynced });
 
+    // Tự động phát sự kiện Event Bus sang các phòng ban (Mua hàng Auto-PO & Kế toán đối soát)
+    if (method !== 'INITIAL_SEED') {
+      setImmediate(() => {
+        import('../automation/playbook-engine.js')
+          .then((m) =>
+            m.emitAutomationEvent(
+              'amis.stock.synced',
+              { method, sourceLabel, skusSynced: summary.skusSynced, ordersSynced: summary.ordersSynced },
+              { userRole: 'bgd', source: 'AMIS_BRIDGE_AUTO' }
+            )
+          )
+          .catch(() => {});
+      });
+    }
+
     return summary;
   } catch (err) {
     logger.appendLog('ERROR', 'amis-bridge', 'Lỗi đồng bộ MISA AMIS No-API', { error: err.message });
     logger.updateStatus('FAILED', { error: err.message });
     throw err;
   }
+}
+
+/** Parse file Excel (.xlsx) xuất trực tiếp từ MISA AMIS bằng ExcelJS (hỗ trợ tiêu đề tiếng Việt & đa kiểu ô) */
+export async function parseAmisXlsxBuffer(buffer) {
+  const ExcelJS = (await import('exceljs')).default;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.worksheets[0];
+  if (!sheet) throw new Error('File Excel (.xlsx) không có trang tính (sheet) hợp lệ.');
+
+  const rowsRaw = [];
+  sheet.eachRow({ includeEmpty: false }, (row) => {
+    const vals = row.values.slice(1).map((cell) => {
+      if (cell === null || cell === undefined) return '';
+      if (typeof cell === 'object' && cell.result !== undefined) return String(cell.result).trim();
+      if (typeof cell === 'object' && cell.text !== undefined) return String(cell.text).trim();
+      return String(cell).trim();
+    });
+    if (vals.some((v) => v.length > 0)) rowsRaw.push(vals);
+  });
+
+  if (rowsRaw.length < 2) {
+    throw new Error('File Excel xuất từ MISA AMIS cần ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu.');
+  }
+
+  const headers = rowsRaw[0].map((h) =>
+    String(h || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9_]/g, '_')
+  );
+
+  return rowsRaw.slice(1).map((vals) => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      if (h) obj[h] = vals[idx] ?? '';
+    });
+    return obj;
+  });
+}
+
+/** Parse chuỗi Base64 của file Excel (.xlsx) gửi từ trình duyệt */
+export async function parseAmisXlsxBase64(base64Str) {
+  const clean = String(base64Str || '').replace(/^data:[^;]+;base64,/i, '').trim();
+  if (!clean) throw new Error('Nội dung file Excel (.xlsx) trống.');
+  const buf = Buffer.from(clean, 'base64');
+  return parseAmisXlsxBuffer(buf);
 }
 
 /** Parse file CSV/TSV xuất từ MISA AMIS (hỗ trợ cả dấu phẩy và chấm phẩy của Excel tiếng Việt) */
@@ -598,15 +662,18 @@ export function generateSampleAmisExportCsv({ bumpStockAndNewOrder = false } = {
   return `\uFEFF${csvLines.join('\n')}`;
 }
 
-/** Quét thư mục Watch Folder `data/amis_watch_inbox/` chống lỗi khóa file Windows (EBUSY) & cách ly file lỗi định dạng */
-export function scanAmisWatchFolderNow({ skipStabilityCheck = false } = {}) {
+/** Quét thư mục Watch Folder `data/amis_watch_inbox/` hỗ trợ cả .csv và .xlsx xuất từ MISA AMIS */
+export async function scanAmisWatchFolderNow({ skipStabilityCheck = false } = {}) {
   fs.mkdirSync(AMIS_WATCH_INBOX_DIR, { recursive: true });
   fs.mkdirSync(AMIS_WATCH_PROCESSED_DIR, { recursive: true });
   fs.mkdirSync(AMIS_WATCH_FAILED_DIR, { recursive: true });
 
   const files = fs
     .readdirSync(AMIS_WATCH_INBOX_DIR)
-    .filter((f) => f.toLowerCase().endsWith('.csv'))
+    .filter((f) => {
+      const low = f.toLowerCase();
+      return low.endsWith('.csv') || low.endsWith('.xlsx');
+    })
     .sort();
 
   const results = [];
@@ -614,26 +681,27 @@ export function scanAmisWatchFolderNow({ skipStabilityCheck = false } = {}) {
     const fullPath = path.join(AMIS_WATCH_INBOX_DIR, fileName);
     try {
       const stat = fs.statSync(fullPath);
-      // Bỏ qua file rỗng hoặc vừa chạm đĩa chưa ghi xong (< 1.5s) khi quét nền tự động
       if (stat.size === 0 || (!skipStabilityCheck && Date.now() - stat.mtimeMs < 1500)) {
         continue;
       }
 
-      const content = fs.readFileSync(fullPath, 'utf8');
-      const parsed = parseAmisCsvContent(content);
+      const isXlsx = fileName.toLowerCase().endsWith('.xlsx');
+      const parsed = isXlsx
+        ? await parseAmisXlsxBuffer(fs.readFileSync(fullPath))
+        : parseAmisCsvContent(fs.readFileSync(fullPath, 'utf8'));
+
       const res = ingestAmisRecords(parsed, {
-        method: 'WATCH_FOLDER_CSV',
+        method: isXlsx ? 'WATCH_FOLDER_XLSX' : 'WATCH_FOLDER_CSV',
         sourceLabel: fileName,
         preSteps: [
           `File Watcher phát hiện file ổn định "${fileName}" (${stat.size} bytes) trong data/amis_watch_inbox/`,
-          `Đọc thành công ${parsed.length} bản ghi UTF-8 xuất từ MISA AMIS (không cần API)`,
+          `Đọc thành công ${parsed.length} bản ghi ${isXlsx ? 'Excel (.xlsx)' : 'UTF-8 CSV'} xuất từ MISA AMIS (không cần API)`,
         ],
       });
       const archivedName = `${Date.now()}_${fileName}`;
       fs.renameSync(fullPath, path.join(AMIS_WATCH_PROCESSED_DIR, archivedName));
       results.push(res);
     } catch (err) {
-      // Nếu kế toán đang mở file trên Excel (khóa file Windows), giữ nguyên để nhịp 4s kế tiếp đọc lại
       if (err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES')) {
         console.warn(`[DEBUG][amis-watcher] File "${fileName}" đang bị khóa (${err.code}), đợi lượt quét sau.`);
         continue;
@@ -653,11 +721,9 @@ export function scanAmisWatchFolderNow({ skipStabilityCheck = false } = {}) {
 export function startAmisFolderWatcher() {
   if (watcherTimer) return;
   watcherTimer = setInterval(() => {
-    try {
-      scanAmisWatchFolderNow();
-    } catch (err) {
+    void scanAmisWatchFolderNow().catch((err) => {
       console.error('[DEBUG][amis-watcher] Lỗi quét thư mục AMIS Watch Folder:', err.message);
-    }
+    });
   }, 4000);
   if (typeof watcherTimer.unref === 'function') watcherTimer.unref();
 }
@@ -1163,7 +1229,12 @@ export function getAmisBridgeOverview() {
   const totalAvailableUnits = inventory.reduce((acc, item) => acc + Number(item.available || 0), 0);
   const totalDeduped = runs.reduce((acc, r) => acc + Number(r.zns_deduped || 0), 0);
   const inboxPendingFiles = fs.existsSync(AMIS_WATCH_INBOX_DIR)
-    ? fs.readdirSync(AMIS_WATCH_INBOX_DIR).filter((f) => f.toLowerCase().endsWith('.csv'))
+    ? fs
+        .readdirSync(AMIS_WATCH_INBOX_DIR)
+        .filter((f) => {
+          const low = f.toLowerCase();
+          return low.endsWith('.csv') || low.endsWith('.xlsx');
+        })
     : [];
 
   return {

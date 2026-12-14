@@ -1,26 +1,6 @@
 import { useRef, useState } from 'react';
-import {
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  Gauge,
-  Loader2,
-  Mail,
-  Play,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Zap,
-} from 'lucide-react';
-import type {
-  AdminScenarioItem,
-  AgentRunResult,
-  DatasetSummaryResponse,
-  ExecutionMode,
-  StudioMode,
-  UserRole,
-} from '../../types/studio';
+import { Check, Copy, Download, ExternalLink, Gauge, Loader2, Mail, Play, ShieldAlert, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import type { AdminScenarioItem, AgentRunResult, DatasetSummaryResponse, ExecutionMode, StudioMode, UserRole } from '../../types/studio';
 import { formatVnd, resolveApiUrl } from '../../utils/api-client';
 import { DEMO_SCENARIOS } from '../../utils/demo-scenarios';
 import { Badge } from '../ui/Badge';

@@ -327,6 +327,33 @@ export const apiClient = {
       body: JSON.stringify({ type, csvText, fileName }),
     }),
 
+  resolveOrder: (
+    orderId: string,
+    payload: {
+      action?: 'auto_fix' | 'manual_edit';
+      tien_ve_vi?: number;
+      doanh_thu_misa?: number;
+      kho_da_nhap_hoan?: 'YES' | 'NO';
+      ghi_chu?: string;
+    } = { action: 'auto_fix' }
+  ) =>
+    requestJson<{ ok: boolean; message: string; ordersSummary: DatasetSummaryResponse['ordersSummary'] }>(
+      `/api/dataset/orders/${encodeURIComponent(orderId)}/resolve`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  resolveAllErrorOrders: () =>
+    requestJson<{ ok: boolean; resolvedCount: number; message: string; ordersSummary: DatasetSummaryResponse['ordersSummary'] }>(
+      '/api/dataset/orders/resolve-all',
+      { method: 'POST' }
+    ),
+
+  updateDepartmentTask: (taskId: string, patch: { trang_thai?: string; han_chot?: string; ten_viec?: string }) =>
+    requestJson<{ ok: boolean; message: string; tasksSummary: DatasetSummaryResponse['tasksSummary'] }>(
+      `/api/dataset/tasks/${encodeURIComponent(taskId)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) }
+    ),
+
   runMultiAgent: (payload: {
     prompt: string;
     mode: StudioMode;
@@ -599,10 +626,10 @@ export const apiClient = {
       method: 'POST',
     }),
 
-  uploadAmisCsv: (csvContent: string, fileName: string) =>
+  uploadAmisCsv: (csvContent: string, fileName: string, xlsxBase64?: string) =>
     requestJson<{ ok: boolean; message: string; overview: AmisBridgeOverview }>('/api/amis-bridge/upload-csv', {
       method: 'POST',
-      body: JSON.stringify({ csvContent, fileName }),
+      body: JSON.stringify({ csvContent, xlsxBase64, fileName }),
     }),
 
   runAmisPlaywrightPull: () =>

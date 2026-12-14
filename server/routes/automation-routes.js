@@ -14,6 +14,9 @@ import {
   runPlaybook,
   updatePlaybookConfig,
 } from '../automation/playbook-engine.js';
+import { evaluateScheduledPlaybooks, getSchedulerStatus } from '../automation/cron-scheduler.js';
+import { getRawConnectorConfig } from '../connectors/connector-manager.js';
+import { requireRoleAccess, verifyInboundWebhook } from '../auth/route-guards.js';
 
 const WEBHOOK_SOURCE_TOPIC_MAP = {
   website: 'quote.requested',
@@ -28,18 +31,34 @@ const WEBHOOK_SOURCE_TOPIC_MAP = {
 
 export function createAutomationRouter() {
   const router = express.Router();
+  const requireAutomationAdmin = requireRoleAccess(['bgd', 'ke_toan'], 'quản trị Luồng Tự động hóa');
 
   router.get('/api/automation/overview', (req, res) => {
     try {
       const limit = Math.min(50, Math.max(5, Number(req.query.limit || 25)));
-      res.json(getAutomationOverview(limit));
+      res.json({ ...getAutomationOverview(limit), scheduler: getSchedulerStatus() });
     } catch (err) {
       console.error('[DEBUG][automation-routes] Lỗi tải overview:', err.message);
       res.status(500).json({ ok: false, message: 'Không thể tải danh sách luồng tự động hóa.' });
     }
   });
 
-  router.put('/api/automation/playbooks/:id', (req, res) => {
+  router.post('/api/automation/scheduler/tick', requireAutomationAdmin, async (req, res) => {
+    try {
+      const { simulatedIsoTime = null, dryRun = false } = req.body || {};
+      const out = await evaluateScheduledPlaybooks(simulatedIsoTime, { dryRun: Boolean(dryRun) });
+      res.json({
+        ok: true,
+        ...out,
+        scheduler: getSchedulerStatus(),
+        overview: getAutomationOverview(),
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, message: err.message });
+    }
+  });
+
+  router.put('/api/automation/playbooks/:id', requireAutomationAdmin, (req, res) => {
     try {
       const updated = updatePlaybookConfig(req.params.id, req.body || {});
       res.json({
@@ -55,7 +74,7 @@ export function createAutomationRouter() {
 
   router.post('/api/automation/playbooks/:id/run', async (req, res) => {
     try {
-      const effectiveRole = req.auth?.role || String(req.body?.userRole || 'bgd');
+      const effectiveRole = req.auth?.role || String(req.body?.userRole || 'sale');
       const run = await runPlaybook(req.params.id, {
         triggerSource: 'MANUAL_UI',
         userRole: effectiveRole,
@@ -73,10 +92,10 @@ export function createAutomationRouter() {
     }
   });
 
-  router.post('/api/automation/events/emit', async (req, res) => {
+  router.post('/api/automation/events/emit', requireAutomationAdmin, async (req, res) => {
     try {
       const { eventTopic, payload = {} } = req.body || {};
-      const effectiveRole = req.auth?.role || String(req.body?.userRole || 'bgd');
+      const effectiveRole = req.auth?.role || 'sale';
       const result = await emitAutomationEvent(eventTopic, payload, {
         userRole: effectiveRole,
         source: 'API_EVENT_BUS',
@@ -94,14 +113,24 @@ export function createAutomationRouter() {
   router.post('/api/automation/webhooks/:source', async (req, res) => {
     try {
       const source = String(req.params.source || 'generic').toLowerCase();
+      const webCfg = getRawConnectorConfig('website_crm_webhook');
+      const authCheck = verifyInboundWebhook(req, webCfg?.webhookSecret || '');
+      if (!authCheck.ok) {
+        return res.status(authCheck.status || 401).json({ ok: false, message: authCheck.message });
+      }
+
       const topic = String(req.body?.eventTopic || WEBHOOK_SOURCE_TOPIC_MAP[source] || 'quote.requested');
+      // Chạy bằng vai trò hạn chế (sale) khi đến từ Webhook bên ngoài để không vượt rào MAT-KT-99
+      const webhookRole = authCheck.verified && source === 'amis' ? 'ke_toan' : 'sale';
       const result = await emitAutomationEvent(topic, req.body || {}, {
-        userRole: 'bgd',
+        userRole: webhookRole,
         source: `WEBHOOK_${source.toUpperCase()}`,
       });
       res.json({
         ok: true,
         receivedFrom: source,
+        signatureVerified: authCheck.verified,
+        authMode: authCheck.mode,
         mappedTopic: topic,
         triggeredCount: result.triggeredRuns.length,
         runs: result.triggeredRuns.map((r) => ({ runId: r.runId, code: r.playbookCode, status: r.status })),

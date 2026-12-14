@@ -18,11 +18,11 @@ interface AmisIngestionPanelProps {
   busyAction: string;
   onDropWatchFolder: () => void;
   onRunRpaPull: () => void;
-  onUploadCsv: (content: string, fileName: string) => void;
+  onUploadCsv: (content: string, fileName: string, xlsxBase64?: string) => void;
   onSimulateStage: (orderNo: string, nextStage: string) => void;
 }
 
-/** Khối Bước 1 & Bước 2: Lấy dữ liệu MISA AMIS không cần API -> Hiển thị bảng Tồn kho 2 điểm & Đơn hàng kích hoạt Zalo */
+/** Khối Bước 1 & Bước 2: Lấy dữ liệu MISA AMIS (.csv hoặc Excel .xlsx) -> Tồn kho 2 điểm & Đơn hàng kích hoạt Zalo */
 export function AmisIngestionPanel({
   data,
   busyAction,
@@ -37,8 +37,17 @@ export function AmisIngestionPanel({
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    onUploadCsv(text, file.name);
+    if (file.name.toLowerCase().endsWith('.xlsx')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const resultStr = typeof reader.result === 'string' ? reader.result : '';
+        onUploadCsv('', file.name, resultStr);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      const text = await file.text();
+      onUploadCsv(text, file.name);
+    }
     e.target.value = '';
   }
 
@@ -66,7 +75,13 @@ export function AmisIngestionPanel({
               Đơn giản nhất, áp dụng được ngay trong 1 ngày: chỉ cần lưu file báo cáo từ AMIS ra thư mục máy tính (hoặc tải file lên đây), hệ thống tự khớp mã hàng và cập nhật kho.
             </p>
 
-            <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleFileChange} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden"
+              onChange={handleFileChange}
+            />
 
             <div className="mt-4 flex flex-wrap gap-2">
               <button
@@ -89,7 +104,7 @@ export function AmisIngestionPanel({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-indigo-500"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Tải file CSV của bạn
+                Tải file CSV / Excel (.xlsx)
               </button>
               <a
                 href={resolveApiUrl('/api/amis-bridge/sample-csv')}

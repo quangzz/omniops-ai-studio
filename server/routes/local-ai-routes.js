@@ -17,9 +17,11 @@ import {
   updateLocalAiPolicy,
   upsertLocalAiNode,
 } from '../ai/local-ai-router.js';
+import { requireRoleAccess } from '../auth/route-guards.js';
 
 export function createLocalAiRouter() {
   const router = express.Router();
+  const requireInfraAdmin = requireRoleAccess(['bgd'], 'cấu hình Cụm Máy chủ AI Nội bộ');
 
   router.get('/api/local-ai/overview', (_req, res) => {
     try {
@@ -30,7 +32,7 @@ export function createLocalAiRouter() {
     }
   });
 
-  router.post('/api/local-ai/nodes', (req, res) => {
+  router.post('/api/local-ai/nodes', requireInfraAdmin, (req, res) => {
     try {
       const node = upsertLocalAiNode(req.body || {});
       res.json({
@@ -44,7 +46,7 @@ export function createLocalAiRouter() {
     }
   });
 
-  router.delete('/api/local-ai/nodes/:nodeId', (req, res) => {
+  router.delete('/api/local-ai/nodes/:nodeId', requireInfraAdmin, (req, res) => {
     try {
       const out = deleteLocalAiNode(req.params.nodeId);
       res.json({
@@ -58,7 +60,7 @@ export function createLocalAiRouter() {
     }
   });
 
-  router.post('/api/local-ai/nodes/:nodeId/probe', async (req, res) => {
+  router.post('/api/local-ai/nodes/:nodeId/probe', requireInfraAdmin, async (req, res) => {
     try {
       const probe = await probeLocalAiNode(req.params.nodeId);
       res.json({
@@ -71,7 +73,7 @@ export function createLocalAiRouter() {
     }
   });
 
-  router.put('/api/local-ai/policy', (req, res) => {
+  router.put('/api/local-ai/policy', requireInfraAdmin, (req, res) => {
     try {
       const policy = updateLocalAiPolicy(req.body || {});
       res.json({
@@ -85,7 +87,7 @@ export function createLocalAiRouter() {
     }
   });
 
-  router.post('/api/local-ai/test', async (req, res) => {
+  router.post('/api/local-ai/test', requireRoleAccess(['bgd', 'product_growth', 'ke_toan'], 'kiểm thử AI nội bộ'), async (req, res) => {
     try {
       const result = await testLocalAiInference(req.body || {});
       res.json({

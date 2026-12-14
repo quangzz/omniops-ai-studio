@@ -645,6 +645,44 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
 
   const durationMs = Date.now() - startedAt;
   const status = facts.rbacBlocked ? 'RBAC_BLOCKED' : 'SUCCESS';
+  const configuredChannels = (() => {
+    try {
+      return JSON.parse(pb.channels_json || '[]');
+    } catch {
+      return [];
+    }
+  })();
+
+  // Tự động bắn cảnh báo thật tới các kênh ChatOps (Lark / Slack / Telegram / MS Teams) đã cấu hình LIVE
+  const dispatchedAlerts = [];
+  if (!facts.rbacBlocked && configuredChannels.length > 0) {
+    const chatopsList = configuredChannels.filter((c) =>
+      ['lark_webhook', 'slack_webhook', 'telegram_bot', 'msteams_office365'].includes(c)
+    );
+    if (chatopsList.length > 0) {
+      try {
+        const { dispatchChatOpsAlert, listConnectors } = await import('../connectors/connector-manager.js');
+        const liveSet = new Set(
+          listConnectors()
+            .filter((c) => c.enabled && c.liveConfigured)
+            .map((c) => c.connectorId)
+        );
+        const liveTargets = chatopsList.filter((ch) => liveSet.has(ch));
+        if (liveTargets.length > 0) {
+          const alertRes = await dispatchChatOpsAlert({
+            channels: liveTargets,
+            title: `[OmniOps ${pb.code}] ${pb.name}`,
+            message: `${aiSummary}\n\n${(facts.actions || []).slice(0, 4).map((a) => `• ${a}`).join('\n')}`,
+            severity: pb.security_level === 'SECRET' ? 'warning' : 'success',
+          });
+          dispatchedAlerts.push(...(alertRes.deliveries || []));
+        }
+      } catch (err) {
+        console.warn('[DEBUG][playbook-engine] Lỗi bắn ChatOps tự động:', err.message);
+      }
+    }
+  }
+
   const outputPayload = {
     playbookCode: pb.code,
     department: pb.department,
@@ -653,13 +691,8 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
     aiSummary,
     metrics: facts.metrics || {},
     actions: facts.actions || [],
-    channelsNotified: (() => {
-      try {
-        return JSON.parse(pb.channels_json || '[]');
-      } catch {
-        return [];
-      }
-    })(),
+    channelsNotified: configuredChannels,
+    dispatchedAlerts,
   };
 
   const now = new Date().toISOString();

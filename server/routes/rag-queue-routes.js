@@ -8,6 +8,7 @@ import { hybridRagSearch, syncKnowledgeIndex } from '../rag/hybrid-rag.js';
 import { getVectorStoreStatus } from '../rag/vector-store.js';
 import { getQueuedJob, getQueueStats, listQueuedJobs } from '../storage/job-queue.js';
 import { requireAdminAuth } from '../auth/sso-service.js';
+import { requireInternalOnly } from '../auth/route-guards.js';
 import { VALID_ROLES } from '../auth/user-store.js';
 import { trackEvent } from '../analytics-store.js';
 
@@ -48,8 +49,8 @@ export function createRagAndQueueRouter() {
     }
   });
 
-  /** Endpoint nội bộ cho n8n ToolCode `tra_cuu_quy_dinh_noi_bo` gọi trực tiếp Hybrid Vector RAG */
-  router.post('/api/internal/rag/search', async (req, res) => {
+  /** Endpoint nội bộ cho n8n ToolCode `tra_cuu_quy_dinh_noi_bo` gọi trực tiếp Hybrid Vector RAG (chỉ localhost / internal secret) */
+  router.post('/api/internal/rag/search', requireInternalOnly, async (req, res) => {
     try {
       const { query, userRole = 'sale', topK = 5 } = req.body || {};
       const safeRole = VALID_ROLES.has(String(userRole).toLowerCase()) ? String(userRole).toLowerCase() : 'sale';

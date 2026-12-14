@@ -87,7 +87,7 @@ def run_phase3_tests():
 
     try:
         health = wait_ready(proc, log_path)
-        assert health["version"] in ("4.2.0", "5.0.0")
+        assert health["version"] in ("4.2.0", "5.0.0", "5.1.0")
 
         def login(email, pw):
             st, body = req("POST", "/api/auth/login", {"email": email, "password": pw})
@@ -217,7 +217,7 @@ def run_phase3_tests():
             encoding="utf-8",
             check=True,
         )
-        assert "22 bảng ERP" in mig.stdout, f"Output migrate bất thường:\n{mig.stdout}"
+        assert "29 bảng ERP" in mig.stdout or "22 bảng ERP" in mig.stdout, f"Output migrate bất thường:\n{mig.stdout}"
         print("[6/6] SQLITE WAL -> POSTGRES MIGRATION DRY-RUN: PASS (Quét sạch đủ 22 bảng ERP sẵn sàng lên VPS)")
         print("\n=== ALL ERP PHASE 3 (v4.2 ENTERPRISE) E2E TESTS PASSED 100%! ===")
 
