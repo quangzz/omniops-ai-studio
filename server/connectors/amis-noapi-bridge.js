@@ -225,6 +225,18 @@ export function initAmisBridgeSchema() {
       preSteps: ['Khởi tạo dữ liệu mẫu Nội thất Văn phòng (Tổng kho Geleximco & Showroom Nguyễn Khang)'],
     });
   }
+
+  // Tự động đồng bộ lại giá vốn COGS cho các đơn FULFILLED đồng bộ từ AMIS từng bị ghi 0 đ
+  db.prepare(`
+    UPDATE sales_orders
+    SET total_cogs_vnd = COALESCE((
+      SELECT SUM(sol.qty * COALESCE(NULLIF(p.cost_price_vnd, 0), 0))
+      FROM sales_order_lines sol
+      LEFT JOIN products p ON p.sku = sol.sku
+      WHERE sol.order_id = sales_orders.id
+    ), 0)
+    WHERE status = 'FULFILLED' AND COALESCE(total_cogs_vnd, 0) = 0
+  `).run();
 }
 
 /** Xây nội dung tin nhắn Zalo ZNS gửi tới tay người dùng cuối tương ứng từng chặng đơn hàng */
@@ -326,14 +338,16 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
           updated_at = excluded.updated_at
       `);
 
+      const getProductCost = db.prepare('SELECT cost_price_vnd FROM products WHERE sku = ?');
       const upsertOrder = db.prepare(`
         INSERT INTO sales_orders (id, order_no, customer_id, customer_name, channel, warehouse_id, status, payment_status, subtotal_vnd, platform_fee_vnd, net_receivable_vnd, total_cogs_vnd, stock_reserved, voucher_no, note, created_by, created_role, confirmed_at, fulfilled_at, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'MISA_AMIS', ?, ?, 'PAID', ?, 0, ?, 0, 1, ?, ?, 'amis-noapi-bot', 'kho', ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, 'MISA_AMIS', ?, ?, 'PAID', ?, 0, ?, ?, 1, ?, ?, 'amis-noapi-bot', 'kho', ?, ?, ?, ?)
         ON CONFLICT(order_no) DO UPDATE SET
           status = excluded.status,
           warehouse_id = excluded.warehouse_id,
           subtotal_vnd = excluded.subtotal_vnd,
           net_receivable_vnd = excluded.net_receivable_vnd,
+          total_cogs_vnd = CASE WHEN excluded.total_cogs_vnd > 0 THEN excluded.total_cogs_vnd ELSE sales_orders.total_cogs_vnd END,
           fulfilled_at = COALESCE(excluded.fulfilled_at, sales_orders.fulfilled_at),
           note = excluded.note,
           updated_at = excluded.updated_at
@@ -399,6 +413,8 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
           const erpStatus =
             stage === 'WARRANTY_ACTIVATED' || stage === 'WAREHOUSE_DISPATCHED' ? 'FULFILLED' : 'CONFIRMED';
           const orderId = `so_${orderNo.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+          const unitCost = Number(getProductCost.get(sku)?.cost_price_vnd || 0);
+          const computedCogs = erpStatus === 'FULFILLED' ? qty * unitCost : 0;
 
           upsertCustomer.run(custId, custCode, custName, custPhone, tier, custAddr, lineTotal, now, now);
           customersSynced += 1;
@@ -412,6 +428,7 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
             erpStatus,
             lineTotal,
             lineTotal,
+            computedCogs,
             `XK-${orderNo.slice(-6)}`,
             `Đồng bộ No-API từ MISA AMIS (${method}) · Chặng: ${stage}`,
             now,
@@ -870,12 +887,27 @@ export function simulateOrderStageTransition({ orderNo, nextStage }) {
   });
 
   const erpStatus = cleanStage === 'ORDER_CONFIRMED' ? 'CONFIRMED' : 'FULFILLED';
-  db.prepare('UPDATE sales_orders SET status = ?, note = ?, updated_at = ? WHERE id = ?').run(
-    erpStatus,
-    `Cập nhật chặng: ${cleanStage}`,
-    now,
-    order.id
-  );
+  const computedCogs =
+    erpStatus === 'FULFILLED'
+      ? Number(
+          db
+            .prepare(
+              `SELECT COALESCE(SUM(sol.qty * COALESCE(p.cost_price_vnd, 0)), 0) AS c
+               FROM sales_order_lines sol LEFT JOIN products p ON p.sku = sol.sku
+               WHERE sol.order_id = ?`
+            )
+            .get(order.id)?.c || 0
+        )
+      : 0;
+  db.prepare(
+    `UPDATE sales_orders
+     SET status = ?,
+         total_cogs_vnd = CASE WHEN ? > 0 THEN ? ELSE total_cogs_vnd END,
+         fulfilled_at = CASE WHEN ? = 'FULFILLED' THEN COALESCE(fulfilled_at, ?) ELSE fulfilled_at END,
+         note = ?,
+         updated_at = ?
+     WHERE id = ?`
+  ).run(erpStatus, computedCogs, computedCogs, erpStatus, now, `Cập nhật chặng: ${cleanStage}`, now, order.id);
 
   db.prepare(`
     INSERT INTO customer_zns_outbox (id, idempotency_key, order_no, customer_name, customer_phone, stage, template_code, message_title, message_body, warranty_code, warehouse_name, installer_contact, status, created_at)

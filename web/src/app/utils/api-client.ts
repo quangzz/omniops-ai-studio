@@ -66,6 +66,7 @@ let activeUserJwt =
 let activeAdminToken =
   typeof window !== 'undefined' ? window.sessionStorage.getItem(STORAGE_ADMIN_TOKEN_KEY) || '' : '';
 let discoveredBaseUrl = '';
+let inflightRediscovery: Promise<string> | null = null;
 
 /** Kiểm tra và tiếp nhận token SSO trả về trong URL hash (#sso_token=...) sau khi Google/Lark redirect */
 export function consumeSsoHashToken(): string | null {
@@ -128,7 +129,41 @@ export function isLocalDevMachine(): boolean {
   return isLocalhostRuntime();
 }
 
-export async function discoverLiveBackendUrl(forceRefresh = false): Promise<string> {
+async function fetchGistRawTunnelUrl(): Promise<string> {
+  try {
+    const rawRes = await fetch(`${GIST_RAW_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+    if (rawRes.ok) {
+      const parsed = await rawRes.json();
+      if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
+        return cleanBaseUrl(parsed.apiBaseUrl);
+      }
+    }
+  } catch {
+    // Bỏ qua khi CDN tạm trễ
+  }
+  return '';
+}
+
+async function fetchGistApiTunnelUrl(): Promise<string> {
+  try {
+    const res = await fetch(`${GIST_API_URL}?_t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const rawContent = data?.files?.['omniops-tunnel.json']?.content;
+      if (rawContent) {
+        const parsed = JSON.parse(rawContent);
+        if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
+          return cleanBaseUrl(parsed.apiBaseUrl);
+        }
+      }
+    }
+  } catch {
+    // Rơi về nguồn dự phòng
+  }
+  return '';
+}
+
+export async function discoverLiveBackendUrl(forceRefresh = false, excludeUrl = ''): Promise<string> {
   if (isLocalhostRuntime()) return '';
 
   if (typeof window !== 'undefined' && !forceRefresh) {
@@ -142,39 +177,32 @@ export async function discoverLiveBackendUrl(forceRefresh = false): Promise<stri
     }
   }
 
-  // Ưu tiên đọc qua Raw GitHub CDN trước (không bị giới hạn 60 lượt/giờ theo IP văn phòng như api.github.com)
-  try {
-    const rawRes = await fetch(`${GIST_RAW_URL}?_t=${Date.now()}`, { cache: 'no-store' });
-    if (rawRes.ok) {
-      const parsed = await rawRes.json();
-      if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
-        const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
-        discoveredBaseUrl = cleaned;
-        if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-        return cleaned;
+  // Khi cứu lỗi tunnel đổi URL (forceRefresh=true), ưu tiên GitHub REST API (real-time 0s cache) trước CDN Raw
+  const fetchers = forceRefresh
+    ? [fetchGistApiTunnelUrl, fetchGistRawTunnelUrl]
+    : [fetchGistRawTunnelUrl, fetchGistApiTunnelUrl];
+
+  const excluded = cleanBaseUrl(excludeUrl);
+  let fallbackCandidate = '';
+
+  for (const fetcher of fetchers) {
+    const candidate = await fetcher();
+    if (!candidate) continue;
+    if (!excluded || candidate !== excluded) {
+      discoveredBaseUrl = candidate;
+      if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, candidate);
+      if (forceRefresh) {
+        console.log('[DEBUG][api-client] Đã tự động cập nhật Backend Tunnel mới:', candidate);
       }
+      return candidate;
     }
-  } catch {
-    // Chuyển sang nguồn dự phòng GitHub REST API nếu CDN tạm trễ
+    fallbackCandidate = candidate;
   }
 
-  try {
-    const res = await fetch(`${GIST_API_URL}?_t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      const rawContent = data?.files?.['omniops-tunnel.json']?.content;
-      if (rawContent) {
-        const parsed = JSON.parse(rawContent);
-        if (parsed?.apiBaseUrl && /^https?:\/\//i.test(parsed.apiBaseUrl)) {
-          const cleaned = cleanBaseUrl(parsed.apiBaseUrl);
-          discoveredBaseUrl = cleaned;
-          if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-          return cleaned;
-        }
-      }
-    }
-  } catch {
-    // Rơi về localStorage / VITE_API_BASE_URL
+  if (fallbackCandidate) {
+    discoveredBaseUrl = fallbackCandidate;
+    if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_API_KEY, fallbackCandidate);
+    return fallbackCandidate;
   }
 
   return getApiBaseUrl();
@@ -217,9 +245,22 @@ export function resolveApiUrl(path: string): string {
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
+function isTunnelOutageStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 530;
+}
+
+async function refreshTunnelOnce(failedBase: string): Promise<string> {
+  if (!inflightRediscovery) {
+    inflightRediscovery = discoverLiveBackendUrl(true, failedBase).finally(() => {
+      inflightRediscovery = null;
+    });
+  }
+  return inflightRediscovery;
+}
+
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
-  const url = resolveApiUrl(path);
-  const res = await fetch(url, {
+  const buildInit = (): RequestInit => ({
+    ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(activeUserJwt ? { Authorization: `Bearer ${activeUserJwt}` } : {}),
@@ -227,14 +268,47 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
       ...(activeAdminToken ? { 'x-omniops-admin': activeAdminToken } : {}),
       ...(options?.headers || {}),
     },
-    ...options,
   });
+
+  const canAutoRecover = !isLocalhostRuntime() && !/^https?:\/\//i.test(path);
+  let baseBefore = getApiBaseUrl();
+  let res: Response;
+
+  try {
+    res = await fetch(resolveApiUrl(path), buildInit());
+    // Nếu Cloudflare Quick Tunnel cũ trả 530/502/503 (error 1033), tự dò URL mới từ Gist và gọi lại 1 lần
+    if (canAutoRecover && isTunnelOutageStatus(res.status)) {
+      console.log('[DEBUG][api-client] Tunnel trả mã gián đoạn, đang tự dò URL mới...', { path, status: res.status, baseBefore });
+      await refreshTunnelOnce(baseBefore);
+      res = await fetch(resolveApiUrl(path), buildInit());
+    }
+  } catch (err) {
+    if (canAutoRecover) {
+      console.log('[DEBUG][api-client] Kết nối tunnel cũ bị gián đoạn (Failed to fetch), tự dò địa chỉ mới từ Gist...', {
+        path,
+        baseBefore,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      await refreshTunnelOnce(baseBefore);
+      try {
+        res = await fetch(resolveApiUrl(path), buildInit());
+      } catch (retryErr) {
+        console.log('[DEBUG][api-client] Thử lại sau khi dò tunnel vẫn thất bại:', retryErr);
+        throw new Error(
+          'Không thể kết nối máy chủ Backend (tunnel vừa đổi địa chỉ hoặc máy chủ đang khởi động lại). Vui lòng đợi 3–5 giây rồi bấm Làm mới.'
+        );
+      }
+    } else {
+      throw new Error('Không thể kết nối máy chủ Backend cục bộ. Vui lòng kiểm tra tiến trình server và thử lại.');
+    }
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && path.startsWith('/api/admin/')) {
       clearAdminSession();
     }
-    throw new Error(data.message || `Yêu cầu thất bại (HTTP ${res.status}).`);
+    throw new Error(data.message || data.error || `Yêu cầu thất bại (HTTP ${res.status}).`);
   }
   return data as T;
 }

@@ -31,7 +31,9 @@ export function ErpOperationsView({ userRole, focusArea = 'all', onDatasetUpdate
     try {
       const res = await apiClient.getErpOperationsOverview();
       setData(res);
+      setNotice((prev) => (prev?.tone === 'err' ? null : prev));
     } catch (err) {
+      console.log('[DEBUG][ErpOperationsView] Lỗi tải dữ liệu ERP Operations:', err);
       setNotice({ tone: 'err', text: err instanceof Error ? err.message : 'Không tải được dữ liệu ERP Phase 2.' });
     }
   }, []);
