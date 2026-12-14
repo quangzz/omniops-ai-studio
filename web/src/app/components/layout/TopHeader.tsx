@@ -198,7 +198,7 @@ export function TopHeader({
             <>
               <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
               <div
-                className={`absolute right-0 z-40 mt-2 w-56 rounded-2xl border p-1.5 shadow-xl ${
+                className={`absolute top-full right-0 z-40 mt-2 w-56 rounded-2xl border p-1.5 shadow-xl ${
                   isDark ? 'border-slate-800 bg-slate-900 text-slate-200' : 'border-slate-200 bg-white text-slate-700'
                 }`}
               >
