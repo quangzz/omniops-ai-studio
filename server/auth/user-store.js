@@ -8,6 +8,8 @@
 import crypto from 'node:crypto';
 import { getDb } from '../storage/db.js';
 import { hashPassword, verifyPassword } from './jwt-utils.js';
+import { DEFAULT_TENANT_ID } from '../saas/plan-catalog.js';
+import { checkAndConsumeQuota, initSaasSchema } from '../saas/tenant-service.js';
 
 export const VALID_ROLES = new Set(['bgd', 'product_growth', 'ke_toan', 'marketing', 'sale', 'kho']);
 export const VALID_ADMIN_LEVELS = new Set(['superadmin', 'admin', 'staff']);
@@ -33,6 +35,7 @@ function mapUserRow(row) {
     adminLevel,
     isSuperAdmin,
     isAdmin,
+    tenantId: row.tenant_id || DEFAULT_TENANT_ID,
     provider: row.provider,
     providerSub: row.provider_sub || null,
     active: Boolean(row.active),
@@ -47,12 +50,15 @@ export function ensureUsersSeeded() {
   seeded = true;
   const db = getDb();
 
-  // 1. Auto-migrate cột admin_level an toàn cho DB hiện có
+  // 1. Auto-migrate cột admin_level & tenant_id an toàn cho DB hiện có
   const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!cols.includes('admin_level')) {
     db.exec(`ALTER TABLE users ADD COLUMN admin_level TEXT NOT NULL DEFAULT 'staff';`);
     db.exec(`UPDATE users SET admin_level = 'superadmin' WHERE id = 'usr_super_admin' OR lower(email) = 'quangsicmedia@gmail.com';`);
     db.exec(`UPDATE users SET admin_level = 'admin' WHERE is_admin = 1 AND admin_level = 'staff';`);
+  }
+  if (!cols.includes('tenant_id')) {
+    db.exec(`ALTER TABLE users ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}';`);
   }
 
   // Đảm bảo tài khoản gốc quangsicmedia@gmail.com luôn có admin_level = 'superadmin'
@@ -198,15 +204,23 @@ export function ensureUsersSeeded() {
   }
 }
 
-export function listUsers() {
+export function listUsers(tenantId = null) {
   ensureUsersSeeded();
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT * FROM users
-       ORDER BY CASE admin_level WHEN 'superadmin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END ASC, created_at ASC`
-    )
-    .all();
+  const rows = tenantId
+    ? db
+        .prepare(
+          `SELECT * FROM users
+           WHERE COALESCE(tenant_id, ?) = ?
+           ORDER BY CASE admin_level WHEN 'superadmin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END ASC, created_at ASC`
+        )
+        .all(DEFAULT_TENANT_ID, tenantId)
+    : db
+        .prepare(
+          `SELECT * FROM users
+           ORDER BY CASE admin_level WHEN 'superadmin' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END ASC, created_at ASC`
+        )
+        .all();
   return rows.map(mapUserRow);
 }
 
@@ -286,12 +300,13 @@ export function upsertSsoUser({ email, displayName, provider, providerSub, defau
   return findUserById(id);
 }
 
-/** Tạo tài khoản mới (kiểm soát chống leo thang quyền: chỉ SuperAdmin được tạo Admin/SuperAdmin) */
+/** Tạo tài khoản mới (kiểm soát chống leo thang quyền & cưỡng chế Quota gói cước SaaS của Tenant) */
 export function createUser(
-  { email, displayName, password, role = 'sale', isAdmin = false, adminLevel, provider = 'local' },
+  { email, displayName, password, role = 'sale', isAdmin = false, adminLevel, tenantId, provider = 'local' },
   actor = { isSuperAdmin: true }
 ) {
   ensureUsersSeeded();
+  initSaasSchema();
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Email tài khoản không hợp lệ.');
   if (!VALID_ROLES.has(role)) throw new Error(`Vai trò RBAC không hợp lệ: ${role}`);
@@ -305,6 +320,18 @@ export function createUser(
     throw new Error('Từ chối phân quyền: Chỉ SuperAdmin mới có quyền tạo tài khoản cấp Admin hoặc SuperAdmin.');
   }
 
+  const targetTenantId = actor?.isSuperAdmin
+    ? String(tenantId || actor?.tenantId || DEFAULT_TENANT_ID).trim()
+    : String(actor?.tenantId || DEFAULT_TENANT_ID).trim();
+
+  // Cưỡng chế hạn mức số lượng người dùng theo gói SaaS của doanh nghiệp
+  const quotaCheck = checkAndConsumeQuota(targetTenantId, 'users', { consume: false });
+  if (!quotaCheck.allowed) {
+    const err = new Error(quotaCheck.message);
+    err.statusCode = quotaCheck.status || 402;
+    throw err;
+  }
+
   const db = getDb();
   const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
   const now = new Date().toISOString();
@@ -313,19 +340,22 @@ export function createUser(
 
   db.prepare(
     `INSERT INTO users
-     (id, email, display_name, password_hash, role, is_admin, admin_level, provider, provider_sub, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
-  ).run(id, cleanEmail, String(displayName || cleanEmail.split('@')[0]).trim(), pwHash, role, isAdminNum, targetLevel, provider, now, now);
+     (id, email, display_name, password_hash, role, is_admin, admin_level, tenant_id, provider, provider_sub, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
+  ).run(id, cleanEmail, String(displayName || cleanEmail.split('@')[0]).trim(), pwHash, role, isAdminNum, targetLevel, targetTenantId, provider, now, now);
 
   return findUserById(id);
 }
 
-/** Cập nhật tài khoản (Admin thường chỉ được chỉnh sửa tài khoản Nhân viên STAFF) */
+/** Cập nhật tài khoản (Admin thường chỉ được chỉnh sửa tài khoản Nhân viên STAFF cùng doanh nghiệp) */
 export function updateUser(id, patch = {}, actor = { isSuperAdmin: true }) {
   ensureUsersSeeded();
   const existing = findUserById(id);
   if (!existing) throw new Error('Không tìm thấy tài khoản cần cập nhật.');
 
+  if (!actor?.isSuperAdmin && actor?.tenantId && existing.tenantId !== actor.tenantId) {
+    throw new Error('Từ chối phân quyền: Không thể chỉnh sửa tài khoản thuộc doanh nghiệp (Tenant) khác.');
+  }
   if (existing.adminLevel !== 'staff' && !actor?.isSuperAdmin) {
     throw new Error('Từ chối phân quyền: Admin thường không được phép chỉnh sửa tài khoản Admin hoặc SuperAdmin.');
   }
@@ -384,6 +414,9 @@ export function deleteUser(id, actor = { isSuperAdmin: true }) {
   const existing = findUserById(id);
   if (!existing) throw new Error('Không tìm thấy tài khoản cần xóa.');
 
+  if (!actor?.isSuperAdmin && actor?.tenantId && existing.tenantId !== actor.tenantId) {
+    throw new Error('Từ chối phân quyền: Không thể xóa tài khoản thuộc doanh nghiệp (Tenant) khác.');
+  }
   if (existing.adminLevel !== 'staff' && !actor?.isSuperAdmin) {
     throw new Error('Từ chối phân quyền: Chỉ SuperAdmin mới có quyền xóa tài khoản cấp Admin hoặc SuperAdmin.');
   }

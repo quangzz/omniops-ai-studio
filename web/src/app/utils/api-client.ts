@@ -49,6 +49,12 @@ import type {
   QueueStatusResponse,
   RagSearchResponse,
   RagStatusResponse,
+  SaasControlPlaneOverview,
+  SaasCurrentResponse,
+  SaasIndustryTemplate,
+  SaasPlan,
+  SaasPlanId,
+  SaasTenant,
   StudioMode,
   UserRole,
 } from '../types/studio';
@@ -56,6 +62,7 @@ import type {
 const STORAGE_API_KEY = 'omniops_api_base_url';
 const STORAGE_ADMIN_TOKEN_KEY = 'omniops_admin_token';
 const STORAGE_USER_JWT_KEY = 'omniops_user_jwt';
+const STORAGE_TENANT_KEY = 'omniops_active_tenant_id';
 const GIST_ID = '8e01bc0a78127c53023fab33bbd86528';
 const GIST_API_URL = `https://api.github.com/gists/${GIST_ID}`;
 const GIST_RAW_URL = `https://gist.githubusercontent.com/quangzz/${GIST_ID}/raw/omniops-tunnel.json`;
@@ -65,8 +72,23 @@ let activeUserJwt =
   typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_USER_JWT_KEY) || '' : '';
 let activeAdminToken =
   typeof window !== 'undefined' ? window.sessionStorage.getItem(STORAGE_ADMIN_TOKEN_KEY) || '' : '';
+let activeTenantId =
+  typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_TENANT_KEY) || 'tenant_omniops_hq' : 'tenant_omniops_hq';
 let discoveredBaseUrl = '';
 let inflightRediscovery: Promise<string> | null = null;
+
+export function getActiveTenantId(): string {
+  return activeTenantId || 'tenant_omniops_hq';
+}
+
+export function setActiveTenantId(tenantId: string): string {
+  const clean = String(tenantId || 'tenant_omniops_hq').trim() || 'tenant_omniops_hq';
+  activeTenantId = clean;
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(STORAGE_TENANT_KEY, clean);
+  }
+  return clean;
+}
 
 /** Kiểm tra và tiếp nhận token SSO trả về trong URL hash (#sso_token=...) sau khi Google/Lark redirect */
 export function consumeSsoHashToken(): string | null {
@@ -266,6 +288,7 @@ async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
       ...(activeUserJwt ? { Authorization: `Bearer ${activeUserJwt}` } : {}),
       ...(activeSessionToken ? { 'x-omniops-session': activeSessionToken } : {}),
       ...(activeAdminToken ? { 'x-omniops-admin': activeAdminToken } : {}),
+      ...(activeTenantId ? { 'x-omniops-tenant': activeTenantId } : {}),
       ...(options?.headers || {}),
     },
   });
@@ -809,6 +832,86 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ eventTopic, userRole, payload }),
     }),
+
+  createCustomPlaybook: (payload: {
+    name: string;
+    department: string;
+    description?: string;
+    triggerType: 'EVENT' | 'SCHEDULE' | 'MANUAL';
+    triggerSpec?: string;
+    eventTopic?: string;
+    aiTier?: 'fast' | 'reasoning' | 'none';
+    securityLevel?: 'INTERNAL' | 'SECRET';
+    channels: string[];
+    condition: { type: string; thresholdVnd?: number; keyword?: string };
+    promptTemplate: string;
+  }) =>
+    requestJson<{ ok: boolean; playbook: AutomationPlaybook; overview: AutomationOverview; message: string }>(
+      '/api/automation/playbooks',
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  deleteCustomPlaybook: (id: string) =>
+    requestJson<{ ok: boolean; deletedId: string; code: string; overview: AutomationOverview; message: string }>(
+      `/api/automation/playbooks/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
+  // === v6.0: Nền tảng SaaS Multi-Tenant, Onboarding, Gói cước & Quota ===
+  getCurrentSaasTenant: () => requestJson<SaasCurrentResponse>('/api/saas/current'),
+
+  getSaasPlans: () =>
+    requestJson<{
+      ok: boolean;
+      plans: SaasPlan[];
+      featureLabels: Record<string, string>;
+      industryTemplates: SaasIndustryTemplate[];
+    }>('/api/saas/plans'),
+
+  getSaasControlPlane: () => requestJson<SaasControlPlaneOverview>('/api/saas/control-plane'),
+
+  onboardSaasTenant: (payload: {
+    name: string;
+    slug?: string;
+    industry: string;
+    planId: SaasPlanId;
+    brandColor?: string;
+    customDomain?: string;
+    adminEmail?: string;
+    adminName?: string;
+    adminPassword?: string;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      tenant: SaasTenant;
+      createdAdmin?: { id: string; email: string; displayName: string } | null;
+      seededPlaybooksCount: number;
+      controlPlane: SaasControlPlaneOverview;
+      message: string;
+    }>('/api/saas/tenants/onboard', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateSaasTenant: (
+    tenantId: string,
+    patch: {
+      name?: string;
+      planId?: SaasPlanId;
+      status?: 'active' | 'suspended' | 'trial';
+      customDomain?: string;
+      brandColor?: string;
+      featureOverrides?: Record<string, boolean>;
+      quotaOverrides?: Record<string, number>;
+    }
+  ) =>
+    requestJson<{ ok: boolean; tenant: SaasTenant; controlPlane: SaasControlPlaneOverview; message: string }>(
+      `/api/saas/tenants/${encodeURIComponent(tenantId)}`,
+      { method: 'PUT', body: JSON.stringify(patch) }
+    ),
+
+  deleteSaasTenant: (tenantId: string) =>
+    requestJson<{ ok: boolean; deletedId: string; controlPlane: SaasControlPlaneOverview; message: string }>(
+      `/api/saas/tenants/${encodeURIComponent(tenantId)}`,
+      { method: 'DELETE' }
+    ),
 };
 
 export function formatVnd(amount: number): string {

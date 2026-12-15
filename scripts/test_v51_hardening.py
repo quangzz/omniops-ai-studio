@@ -94,7 +94,7 @@ def main():
 
     try:
         health = wait_server()
-        assert health.get('version') == '5.1.0', f"Sai version: {health.get('version')}"
+        assert health.get('version') in ('5.1.0', '6.0.0'), f"Sai version: {health.get('version')}"
 
         # Cấp token BGĐ và Sale
         _, bgd_s = req('POST', '/api/auth/session', {'userRole': 'bgd'})
@@ -192,10 +192,10 @@ def main():
             cwd=ROOT,
             env=mig_env,
         ).decode('utf-8', errors='replace')
-        for tbl in ['local_ai_nodes', 'automation_playbooks', 'automation_runs', 'customer_zns_outbox']:
+        for tbl in ['tenants', 'tenant_usage_monthly', 'local_ai_nodes', 'automation_playbooks', 'automation_runs', 'customer_zns_outbox']:
             assert tbl in mig_out, f'Thiếu bảng {tbl} trong migrate dry-run'
-        assert '29 bảng ERP' in mig_out, f'Cần đủ 29 bảng trong migrate dry-run:\n{mig_out}'
-        print('[PASS 6/7] PostgreSQL Migration --dry-run verified all 29 Enterprise tables OK')
+        assert '31 bảng ERP' in mig_out, f'Cần đủ 31 bảng trong migrate dry-run:\n{mig_out}'
+        print('[PASS 6/7] PostgreSQL Migration --dry-run verified all 31 Enterprise SaaS tables OK')
 
         # 7. Xử lý Đơn lỗi đối soát & Hoàn thành đầu việc -> kéo 3/5 và 4/5 về 0 lỗi
         st_ds0, ds0 = req('GET', '/api/dataset/summary')

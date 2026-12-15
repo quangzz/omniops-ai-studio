@@ -18,6 +18,16 @@ import { getFinanceOverview } from '../erp/finance-service.js';
 import { callLocalChatCompletion, getLocalAiOverview } from '../ai/local-ai-router.js';
 import { createJobLogger } from '../job-logger.js';
 import { trackEvent } from '../analytics-store.js';
+import { DEFAULT_TENANT_ID } from '../saas/plan-catalog.js';
+import { checkAndConsumeQuota, checkTenantFeature, getTenantById } from '../saas/tenant-service.js';
+import {
+  CUSTOM_CONDITION_TYPES,
+  CUSTOM_PLAYBOOK_VARIABLES,
+  VALID_CUSTOM_DEPARTMENTS,
+  evaluateCustomCondition,
+  parseConditionJson,
+  renderCustomPromptTemplate,
+} from './custom-playbook-helpers.js';
 
 export const DEPARTMENT_CATALOG = [
   { id: 'sales', label: 'Kinh doanh & Báo giá', shortLabel: 'Kinh doanh' },
@@ -246,6 +256,21 @@ export function initAutomationSchema() {
     CREATE INDEX IF NOT EXISTS idx_automation_runs_pb ON automation_runs (playbook_id, created_at DESC);
   `);
 
+  // Auto-migrate các cột hỗ trợ Multi-Tenant & Trình tạo Playbook No-Code (Gói 1 + 3 — v6.0)
+  const pbCols = db.prepare('PRAGMA table_info(automation_playbooks)').all().map((c) => c.name);
+  if (!pbCols.includes('tenant_id')) {
+    db.exec(`ALTER TABLE automation_playbooks ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}';`);
+  }
+  if (!pbCols.includes('is_custom')) {
+    db.exec(`ALTER TABLE automation_playbooks ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0;`);
+  }
+  if (!pbCols.includes('condition_json')) {
+    db.exec(`ALTER TABLE automation_playbooks ADD COLUMN condition_json TEXT NOT NULL DEFAULT '{"type":"always"}';`);
+  }
+  if (!pbCols.includes('prompt_template')) {
+    db.exec(`ALTER TABLE automation_playbooks ADD COLUMN prompt_template TEXT NOT NULL DEFAULT '';`);
+  }
+
   const stmt = db.prepare(
     `INSERT OR IGNORE INTO automation_playbooks
      (id, code, department, name, description, trigger_type, trigger_spec, event_topic, ai_tier, security_level, channels_json, enabled, updated_at)
@@ -296,18 +321,25 @@ function formatPlaybookRow(row) {
     lastRunAt: row.last_run_at || null,
     lastStatus: row.last_status || 'READY',
     lastSummary: row.last_summary || '',
+    tenantId: row.tenant_id || DEFAULT_TENANT_ID,
+    isCustom: Boolean(row.is_custom),
+    condition: parseConditionJson(row.condition_json),
+    promptTemplate: row.prompt_template || '',
     updatedAt: row.updated_at,
   };
 }
 
-/** Toàn cảnh Hệ thống Tự động hóa 6 Phòng ban */
-export function getAutomationOverview(limitRuns = 25) {
+/** Toàn cảnh Hệ thống Tự động hóa 6 Phòng ban (gồm 12 Playbook lõi + Playbook No-Code của Tenant) */
+export function getAutomationOverview(limitRuns = 25, tenantId = null) {
   initAutomationSchema();
   const db = getDb();
-  const playbooks = db
-    .prepare('SELECT * FROM automation_playbooks ORDER BY code ASC')
-    .all()
-    .map(formatPlaybookRow);
+  const playbooks = (
+    tenantId
+      ? db
+          .prepare('SELECT * FROM automation_playbooks WHERE is_custom = 0 OR tenant_id = ? ORDER BY is_custom ASC, code ASC')
+          .all(tenantId)
+      : db.prepare('SELECT * FROM automation_playbooks ORDER BY is_custom ASC, code ASC').all()
+  ).map(formatPlaybookRow);
 
   const runs = db
     .prepare('SELECT * FROM automation_runs ORDER BY created_at DESC LIMIT ?')
@@ -346,6 +378,7 @@ export function getAutomationOverview(limitRuns = 25) {
     ok: true,
     summary: {
       totalPlaybooks: playbooks.length,
+      customPlaybooks: playbooks.filter((p) => p.isCustom).length,
       activePlaybooks: playbooks.filter((p) => p.enabled).length,
       secretAirGappedCount: playbooks.filter((p) => p.securityLevel === 'SECRET').length,
       totalRuns: playbooks.reduce((acc, p) => acc + p.runCount, 0),
@@ -354,7 +387,102 @@ export function getAutomationOverview(limitRuns = 25) {
     departments: deptStats,
     playbooks,
     recentRuns: runs,
+    builderMeta: {
+      variables: CUSTOM_PLAYBOOK_VARIABLES,
+      conditionTypes: CUSTOM_CONDITION_TYPES,
+    },
   };
+}
+
+/** Tạo Playbook Tự động hóa No-Code mới (Gói 3 — kiểm tra Feature Flag & Quota của Tenant) */
+export function createCustomPlaybook(input = {}, { tenantId = DEFAULT_TENANT_ID, skipQuotaCheck = false } = {}) {
+  initAutomationSchema();
+  const targetTenant = String(input.tenantId || tenantId || DEFAULT_TENANT_ID).trim();
+
+  if (!skipQuotaCheck) {
+    const feat = checkTenantFeature(targetTenant, 'custom_playbooks');
+    if (!feat.allowed) {
+      const err = new Error(feat.message);
+      err.statusCode = feat.status || 403;
+      throw err;
+    }
+    const quota = checkAndConsumeQuota(targetTenant, 'custom_playbooks', { consume: false });
+    if (!quota.allowed) {
+      const err = new Error(quota.message);
+      err.statusCode = quota.status || 402;
+      throw err;
+    }
+  }
+
+  const name = String(input.name || '').trim();
+  if (name.length < 3) throw new Error('Tên Playbook cần ít nhất 3 ký tự.');
+  const department = VALID_CUSTOM_DEPARTMENTS.has(input.department) ? input.department : 'sales';
+  const triggerType = ['EVENT', 'SCHEDULE', 'MANUAL'].includes(String(input.triggerType || '').toUpperCase())
+    ? String(input.triggerType).toUpperCase()
+    : 'EVENT';
+  const eventTopic = triggerType === 'EVENT' ? String(input.eventTopic || 'quote.requested').trim() : '';
+  const triggerSpec =
+    String(input.triggerSpec || '').trim() ||
+    (triggerType === 'EVENT'
+      ? `Khi sự kiện ${eventTopic} phát sinh`
+      : triggerType === 'SCHEDULE'
+        ? 'Chạy định kỳ 08:30 hàng ngày'
+        : 'Chạy thủ công 1-Click');
+  const securityLevel = String(input.securityLevel || 'INTERNAL').toUpperCase() === 'SECRET' ? 'SECRET' : 'INTERNAL';
+  const aiTier = ['none', 'fast', 'reasoning'].includes(String(input.aiTier || 'fast')) ? String(input.aiTier || 'fast') : 'fast';
+  const channels = Array.isArray(input.channels) && input.channels.length > 0 ? input.channels : ['web_workspace'];
+  const condition = parseConditionJson(input.condition);
+  const promptTemplate =
+    String(input.promptTemplate || '').trim() ||
+    `Phân tích nhanh số liệu vận hành tại {{tenant_name}} ngày {{date_vn}}: {{low_stock_count}} SKU sắp hết, {{error_orders}} đơn cần đối soát, doanh thu {{revenue_vnd}}. Đề xuất 3 hành động ngay.`;
+  const description = String(input.description || '').trim() || `Luồng No-Code tùy chỉnh (${triggerSpec})`;
+
+  const db = getDb();
+  const customCount = Number(db.prepare('SELECT COUNT(*) AS c FROM automation_playbooks WHERE is_custom = 1').get()?.c || 0);
+  const code = String(input.code || `C-${customCount + 1}`).trim().toUpperCase().slice(0, 12);
+  const id = `pb_custom_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `INSERT INTO automation_playbooks
+     (id, code, department, name, description, trigger_type, trigger_spec, event_topic, ai_tier, security_level, channels_json, enabled, tenant_id, is_custom, condition_json, prompt_template, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ?, ?, ?)`
+  ).run(
+    id,
+    code,
+    department,
+    name,
+    description,
+    triggerType,
+    triggerSpec,
+    eventTopic,
+    aiTier,
+    securityLevel,
+    JSON.stringify(channels),
+    targetTenant,
+    JSON.stringify(condition),
+    promptTemplate,
+    now
+  );
+
+  trackEvent('automation_custom_playbook_created', { playbookId: id, tenantId: targetTenant, department });
+  return formatPlaybookRow(db.prepare('SELECT * FROM automation_playbooks WHERE id = ?').get(id));
+}
+
+/** Xóa 1 Playbook No-Code tự tạo (bảo vệ 12 Playbook hệ thống lõi không bị xóa nhầm) */
+export function deleteCustomPlaybook(playbookId, tenantId = null, isSuperAdmin = false) {
+  initAutomationSchema();
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM automation_playbooks WHERE id = ?').get(String(playbookId || '').trim());
+  if (!row) throw new Error(`Không tìm thấy Playbook: ${playbookId}`);
+  if (!row.is_custom) {
+    throw new Error('Không thể xóa 12 Playbook hệ thống mặc định (chỉ có thể Tắt/Bật hoặc tạo thêm Playbook No-Code).');
+  }
+  if (!isSuperAdmin && tenantId && row.tenant_id !== tenantId) {
+    throw new Error('Từ chối phân quyền: Không thể xóa Playbook thuộc doanh nghiệp khác.');
+  }
+  db.prepare('DELETE FROM automation_playbooks WHERE id = ?').run(row.id);
+  return { deletedId: row.id, code: row.code };
 }
 
 /** Cập nhật cấu hình 1 Playbook (bật/tắt, lịch chạy, kênh thông báo) */
@@ -421,6 +549,63 @@ function computePlaybookFacts(pb, userRole = 'bgd', extraContext = {}) {
       console.error('[DEBUG][playbook-engine] Lỗi tải getFinanceOverview:', err.message);
       fin = null;
     }
+  }
+
+  if (pb.is_custom) {
+    if (pb.security_level === 'SECRET' && !['bgd', 'ke_toan'].includes(effectiveRole)) {
+      return {
+        rbacBlocked: true,
+        headline: `RBAC_BLOCKED: Luồng tùy chỉnh MẬT [${pb.code}] chỉ mở cho Ban Giám đốc / Kế toán trưởng.`,
+        metrics: { role: effectiveRole },
+        actions: ['Đăng nhập bằng tài khoản BGĐ hoặc Kế toán để chạy luồng Air-Gapped này.'],
+      };
+    }
+
+    const pendingApprovals = (ops.approvals || []).filter((a) => a.status === 'PENDING').length;
+    const revenueVnd = (ops.salesOrders || [])
+      .filter((o) => o.status === 'FULFILLED')
+      .reduce((s, o) => s + Number(o.subtotalVnd || 0), 0);
+    const tenant = getTenantById(pb.tenant_id || DEFAULT_TENANT_ID);
+
+    const liveMetrics = {
+      lowStockCount: inv.kpis.lowStockCount,
+      errorOrders: rec.summary.errorOrders,
+      pendingApprovals,
+      urgentTasks: tasks.summary.urgentTasks,
+      revenueVnd,
+      cashBalanceVnd: Number(fin?.kpis?.totalCashBalanceVnd || 0),
+    };
+
+    const condEval = evaluateCustomCondition(pb.condition_json, liveMetrics, extraContext);
+    if (!condEval.passed) {
+      return {
+        conditionSkipped: true,
+        headline: condEval.reason,
+        metrics: liveMetrics,
+        actions: ['Điều kiện lọc No-Code không thỏa nên hệ thống không gửi cảnh báo rác.'],
+      };
+    }
+
+    const renderedPrompt = renderCustomPromptTemplate(pb.prompt_template || pb.description, {
+      tenant_name: tenant?.name || 'OmniOps Enterprise',
+      date_vn: new Date().toLocaleDateString('vi-VN'),
+      low_stock_count: liveMetrics.lowStockCount,
+      error_orders: liveMetrics.errorOrders,
+      pending_approvals: liveMetrics.pendingApprovals,
+      urgent_tasks: liveMetrics.urgentTasks,
+      revenue_vnd: `${liveMetrics.revenueVnd.toLocaleString('vi-VN')} đ`,
+      cash_balance_vnd: `${liveMetrics.cashBalanceVnd.toLocaleString('vi-VN')} đ`,
+    });
+
+    return {
+      headline: renderedPrompt,
+      metrics: liveMetrics,
+      actions: [
+        condEval.reason,
+        `Dữ liệu thực tế (${tenant?.name || 'OmniOps'}): ${liveMetrics.lowStockCount} SKU dưới định mức · ${liveMetrics.errorOrders} đơn cần đối soát · ${liveMetrics.pendingApprovals} tờ trình chờ duyệt.`,
+        `Doanh thu đã xuất giao: ${liveMetrics.revenueVnd.toLocaleString('vi-VN')} đ.`,
+      ],
+    };
   }
 
   switch (pb.id) {
@@ -585,12 +770,25 @@ function computePlaybookFacts(pb, userRole = 'bgd', extraContext = {}) {
   }
 }
 
-/** Chạy 1 Playbook cụ thể: tính toán định lượng ERP + gọi Local LAN AI nếu online + ghi Audit Job Log */
-export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRole = 'bgd', context = {} } = {}) {
+/** Chạy 1 Playbook cụ thể: kiểm tra Quota Tenant + tính toán định lượng ERP + gọi Local LAN AI nếu online + ghi Audit Job Log */
+export async function runPlaybook(
+  playbookId,
+  { triggerSource = 'MANUAL', userRole = 'bgd', context = {}, tenantId = null, skipQuotaCheck = false } = {}
+) {
   initAutomationSchema();
   const db = getDb();
   const pb = db.prepare('SELECT * FROM automation_playbooks WHERE id = ?').get(String(playbookId || '').trim());
   if (!pb) throw new Error(`Không tìm thấy Playbook: ${playbookId}`);
+
+  const effectiveTenantId = String(tenantId || pb.tenant_id || DEFAULT_TENANT_ID);
+  if (!skipQuotaCheck) {
+    const quota = checkAndConsumeQuota(effectiveTenantId, 'playbook_runs', { consume: true, amount: 1 });
+    if (!quota.allowed) {
+      const err = new Error(quota.message);
+      err.statusCode = quota.status || 402;
+      throw err;
+    }
+  }
 
   const startedAt = Date.now();
   const runId = `auto_${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}_${crypto.randomBytes(2).toString('hex')}`;
@@ -604,10 +802,14 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
   logger.updateStatus('RUNNING');
   const facts = computePlaybookFacts(pb, userRole, context);
   let aiSummary = facts.headline;
-  let aiEngine = facts.rbacBlocked ? 'rbac_guard_blocked' : 'deterministic_erp_engine';
+  let aiEngine = facts.rbacBlocked
+    ? 'rbac_guard_blocked'
+    : facts.conditionSkipped
+      ? 'nocode_condition_guard'
+      : 'deterministic_erp_engine';
 
-  // Nếu Playbook cần AI và không bị chặn RBAC -> gọi ưu tiên Local LAN AI nếu đang ONLINE
-  if (!facts.rbacBlocked && pb.ai_tier !== 'none') {
+  // Nếu Playbook cần AI và không bị chặn RBAC / điều kiện -> gọi ưu tiên Local LAN AI nếu đang ONLINE
+  if (!facts.rbacBlocked && !facts.conditionSkipped && pb.ai_tier !== 'none') {
     const localOverview = getLocalAiOverview();
     const hasOnlineLan = localOverview.nodes.some((n) => n.enabled && n.lastStatus === 'ONLINE');
     if (hasOnlineLan) {
@@ -644,7 +846,7 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
   }
 
   const durationMs = Date.now() - startedAt;
-  const status = facts.rbacBlocked ? 'RBAC_BLOCKED' : 'SUCCESS';
+  const status = facts.rbacBlocked ? 'RBAC_BLOCKED' : facts.conditionSkipped ? 'SKIPPED_CONDITION' : 'SUCCESS';
   const configuredChannels = (() => {
     try {
       return JSON.parse(pb.channels_json || '[]');
@@ -655,7 +857,7 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
 
   // Tự động bắn cảnh báo thật tới các kênh ChatOps (Lark / Slack / Telegram / MS Teams) đã cấu hình LIVE
   const dispatchedAlerts = [];
-  if (!facts.rbacBlocked && configuredChannels.length > 0) {
+  if (!facts.rbacBlocked && !facts.conditionSkipped && configuredChannels.length > 0) {
     const chatopsList = configuredChannels.filter((c) =>
       ['lark_webhook', 'slack_webhook', 'telegram_bot', 'msteams_office365'].includes(c)
     );
@@ -740,15 +942,19 @@ export async function runPlaybook(playbookId, { triggerSource = 'MANUAL', userRo
 }
 
 /** Phát sự kiện vào Event Bus -> Tự động kích hoạt tất cả Playbook đang BẬT lắng nghe topic tương ứng */
-export async function emitAutomationEvent(eventTopic, payload = {}, { userRole = 'bgd', source = 'EVENT_BUS' } = {}) {
+export async function emitAutomationEvent(
+  eventTopic,
+  payload = {},
+  { userRole = 'bgd', source = 'EVENT_BUS', tenantId = DEFAULT_TENANT_ID } = {}
+) {
   initAutomationSchema();
   const db = getDb();
   const topic = String(eventTopic || '').trim();
   if (!topic) throw new Error('Thiếu tên sự kiện (eventTopic).');
 
   const matching = db
-    .prepare('SELECT id FROM automation_playbooks WHERE enabled = 1 AND event_topic = ?')
-    .all(topic);
+    .prepare('SELECT id FROM automation_playbooks WHERE enabled = 1 AND event_topic = ? AND (is_custom = 0 OR tenant_id = ?)')
+    .all(topic, tenantId);
 
   const triggeredRuns = [];
   for (const row of matching) {
@@ -757,6 +963,7 @@ export async function emitAutomationEvent(eventTopic, payload = {}, { userRole =
         triggerSource: `${source}:${topic}`,
         userRole,
         context: payload,
+        tenantId,
       });
       triggeredRuns.push(run);
     } catch (err) {

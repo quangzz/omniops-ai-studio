@@ -62,18 +62,27 @@ import { createErpFinanceRouter } from './routes/erp-finance-routes.js';
 import { createAmisBridgeRouter } from './routes/amis-bridge-routes.js';
 import { createLocalAiRouter } from './routes/local-ai-routes.js';
 import { createAutomationRouter } from './routes/automation-routes.js';
+import { createSaasRouter } from './routes/saas-routes.js';
 import { initAmisBridgeSchema, startAmisFolderWatcher } from './connectors/amis-noapi-bridge.js';
 import { getLocalAiOverview, initLocalAiSchema } from './ai/local-ai-router.js';
 import { getAutomationOverview, initAutomationSchema } from './automation/playbook-engine.js';
 import { startAutomationScheduler } from './automation/cron-scheduler.js';
+import {
+  attachTenantContext,
+  checkAndConsumeQuota,
+  getSaasControlPlaneOverview,
+  initSaasSchema,
+} from './saas/tenant-service.js';
 
 const PORT = Number(process.env.API_PORT || 3001);
 
 const app = express();
 
 // Cấu hình CORS an toàn cho Vercel Production (*.vercel.app) và môi trường phát triển Local
-const EXTRA_ALLOWED_ORIGINS = String(process.env.CORS_ALLOWED_ORIGINS || '')
-  .split(',')
+const EXTRA_ALLOWED_ORIGINS = [
+  ...String(process.env.CORS_ALLOWED_ORIGINS || '').split(','),
+  ...(process.env.OMNIOPS_DOMAIN ? [`https://${process.env.OMNIOPS_DOMAIN}`, `http://${process.env.OMNIOPS_DOMAIN}`] : []),
+]
   .map((s) => s.trim())
   .filter(Boolean);
 
@@ -93,6 +102,7 @@ app.use(
       'Authorization',
       'x-omniops-session',
       'x-omniops-admin',
+      'x-omniops-tenant',
       'ngrok-skip-browser-warning',
       'bypass-tunnel-reminder',
     ],
@@ -142,6 +152,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use(attachAuthContext);
+app.use(attachTenantContext);
 
 // Ghi log nhẹ cho mọi API request để dễ kiểm tra luồng debug
 app.use((req, _res, next) => {
@@ -235,10 +246,11 @@ app.get('/api/health', async (_req, res) => {
 
   res.json({
     ok: true,
-    version: '5.1.0',
+    version: '6.0.0',
     service: 'omniops-ai-studio-erp-gateway',
     timestamp: new Date().toISOString(),
     n8n,
+    saas: getSaasControlPlaneOverview().kpis,
     localAi: getLocalAiOverview().summary,
     automation: getAutomationOverview(5).summary,
     storage: getStorageStatus(),
@@ -407,6 +419,12 @@ app.post('/api/agent/run', async (req, res) => {
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) {
     return res.status(400).json({ ok: false, message: 'Vui lòng nhập yêu cầu cho đội ngũ Multi-Agent.' });
+  }
+
+  // Gói 2: Cưỡng chế hạn mức AI tháng theo gói SaaS của Tenant hiện hành
+  const aiQuota = checkAndConsumeQuota(req.tenantId, 'ai_runs', { consume: true, amount: 1 });
+  if (!aiQuota.allowed) {
+    return res.status(aiQuota.status || 402).json({ ok: false, code: aiQuota.code, message: aiQuota.message });
   }
 
   // Ưu tiên tuyệt đối vai trò đã xác thực bằng chữ ký JWT trong req.auth (chống giả mạo userRole trong body)
@@ -675,10 +693,12 @@ app.use(createErpFinanceRouter());
 app.use(createAmisBridgeRouter(PORT));
 app.use(createLocalAiRouter());
 app.use(createAutomationRouter());
+app.use(createSaasRouter());
 
 /** Khởi chạy các engine hạ tầng theo đúng thứ tự trước khi mở cổng HTTP */
 async function bootstrapServer() {
   await initStorageEngines();
+  initSaasSchema();
   initAmisBridgeSchema();
   initLocalAiSchema();
   initAutomationSchema();
@@ -689,7 +709,7 @@ async function bootstrapServer() {
   registerQueueProcessor(processAgentQueueJob);
 
   app.listen(PORT, () => {
-    console.log(`[DEBUG][api-gateway] OmniOps Enterprise Automation & ERP v5.1 dang chay tai http://localhost:${PORT}`);
+    console.log(`[DEBUG][api-gateway] OmniOps SaaS Enterprise & ERP v6.0 dang chay tai http://localhost:${PORT}`);
   });
 }
 

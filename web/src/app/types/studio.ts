@@ -303,6 +303,7 @@ export interface AuthUser {
   adminLevel?: AdminLevel;
   isSuperAdmin?: boolean;
   isAdmin: boolean;
+  tenantId?: string;
   provider: string;
   active?: boolean;
   tokenType?: string;
@@ -983,7 +984,7 @@ export interface AutomationPlaybook {
   departmentLabel: string;
   name: string;
   description: string;
-  triggerType: 'EVENT' | 'CRON' | 'MANUAL';
+  triggerType: 'EVENT' | 'CRON' | 'SCHEDULE' | 'MANUAL';
   triggerSpec: string;
   eventTopic: string;
   aiTier: 'fast' | 'reasoning' | 'none';
@@ -994,6 +995,10 @@ export interface AutomationPlaybook {
   lastRunAt: string | null;
   lastStatus: string;
   lastSummary: string;
+  tenantId?: string;
+  isCustom?: boolean;
+  condition?: { type: string; thresholdVnd?: number; keyword?: string };
+  promptTemplate?: string;
   updatedAt: string;
 }
 
@@ -1019,6 +1024,7 @@ export interface AutomationRunItem {
 
 export interface AutomationSummary {
   totalPlaybooks: number;
+  customPlaybooks?: number;
   activePlaybooks: number;
   secretAirGappedCount: number;
   totalRuns: number;
@@ -1031,4 +1037,117 @@ export interface AutomationOverview {
   departments: AutomationDepartmentStat[];
   playbooks: AutomationPlaybook[];
   recentRuns: AutomationRunItem[];
+  builderMeta?: {
+    variables: Array<{ key: string; label: string }>;
+    conditionTypes: Array<{ id: string; label: string }>;
+  };
+}
+
+// === v6.0: Nền tảng SaaS Multi-Tenant, Onboarding, Gói cước & Quota ===
+export type SaasPlanId = 'starter' | 'pro' | 'enterprise';
+
+export interface SaasPlan {
+  id: SaasPlanId;
+  name: string;
+  tagline: string;
+  monthlyPriceVnd: number;
+  badgeTone: 'neutral' | 'indigo' | 'warning';
+  quotas: {
+    maxUsers: number;
+    maxAiRunsPerMonth: number;
+    maxPlaybookRunsPerMonth: number;
+    maxCustomPlaybooks: number;
+    maxConnectors: number;
+  };
+  features: Record<string, boolean>;
+}
+
+export interface SaasIndustryTemplate {
+  id: string;
+  label: string;
+  summary: string;
+  defaultColor: string;
+  starterPlaybooksCount: number;
+}
+
+export interface SaasTenant {
+  id: string;
+  slug: string;
+  name: string;
+  industry: string;
+  industryLabel: string;
+  brandColor: string;
+  customDomain: string;
+  planId: SaasPlanId;
+  planName: string;
+  monthlyPriceVnd: number;
+  status: 'active' | 'suspended' | 'trial';
+  onboardingCompleted: boolean;
+  features: Record<string, boolean>;
+  featureOverrides: Record<string, boolean>;
+  quotas: {
+    maxUsers: number;
+    maxAiRunsPerMonth: number;
+    maxPlaybookRunsPerMonth: number;
+    maxCustomPlaybooks: number;
+    maxConnectors: number;
+  };
+  usage: {
+    monthKey: string;
+    aiRuns: number;
+    playbookRuns: number;
+    webhookCalls: number;
+    usersCount: number;
+    customPlaybooksCount: number;
+    updatedAt: string | null;
+  };
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaasTenantSummary {
+  id: string;
+  slug: string;
+  name: string;
+  planId: SaasPlanId;
+  planName: string;
+  brandColor: string;
+  status: string;
+  industryLabel: string;
+}
+
+export interface SaasCurrentResponse {
+  ok: boolean;
+  tenant: SaasTenant;
+  canSwitchTenants: boolean;
+  availableTenants: SaasTenantSummary[];
+  featureLabels: Record<string, string>;
+}
+
+export interface SaasControlPlaneOverview {
+  ok: boolean;
+  activeTenant: SaasTenant;
+  tenants: SaasTenant[];
+  plans: SaasPlan[];
+  featureLabels: Record<string, string>;
+  industryTemplates: SaasIndustryTemplate[];
+  kpis: {
+    totalTenants: number;
+    activeTenants: number;
+    mrrVnd: number;
+    arrVnd: number;
+    totalUsersAll: number;
+    totalAiRunsMonth: number;
+    totalPlaybookRunsMonth: number;
+    monthKey: string;
+  };
+  infrastructure: {
+    mode: string;
+    customDomainConfigured: boolean;
+    configuredDomain: string;
+    namedTunnelConfigured: boolean;
+    multiTenantIsolated: boolean;
+    totalEnterpriseTables: number;
+  };
 }

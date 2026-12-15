@@ -9,6 +9,8 @@
 
 import express from 'express';
 import {
+  createCustomPlaybook,
+  deleteCustomPlaybook,
   emitAutomationEvent,
   getAutomationOverview,
   runPlaybook,
@@ -36,10 +38,41 @@ export function createAutomationRouter() {
   router.get('/api/automation/overview', (req, res) => {
     try {
       const limit = Math.min(50, Math.max(5, Number(req.query.limit || 25)));
-      res.json({ ...getAutomationOverview(limit), scheduler: getSchedulerStatus() });
+      res.json({ ...getAutomationOverview(limit, req.tenantId), scheduler: getSchedulerStatus() });
     } catch (err) {
       console.error('[DEBUG][automation-routes] Lỗi tải overview:', err.message);
       res.status(500).json({ ok: false, message: 'Không thể tải danh sách luồng tự động hóa.' });
+    }
+  });
+
+  /** Gói 3: Tạo mới Playbook Tự động hóa No-Code (có kiểm tra Feature Flag & Quota của Tenant) */
+  router.post('/api/automation/playbooks', requireAutomationAdmin, (req, res) => {
+    try {
+      const created = createCustomPlaybook(req.body || {}, { tenantId: req.tenantId });
+      res.status(201).json({
+        ok: true,
+        playbook: created,
+        overview: getAutomationOverview(25, req.tenantId),
+        message: `Đã tạo luồng No-Code [${created.code}] ${created.name}!`,
+      });
+    } catch (err) {
+      res.status(err.statusCode || 400).json({ ok: false, message: err.message });
+    }
+  });
+
+  /** Gói 3: Xóa Playbook No-Code tự tạo */
+  router.delete('/api/automation/playbooks/:id', requireAutomationAdmin, (req, res) => {
+    try {
+      const deleted = deleteCustomPlaybook(req.params.id, req.tenantId, Boolean(req.auth?.isSuperAdmin));
+      res.json({
+        ok: true,
+        ...deleted,
+        overview: getAutomationOverview(25, req.tenantId),
+        message: `Đã xóa luồng tự tạo [${deleted.code}].`,
+      });
+    } catch (err) {
+      const st = String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400;
+      res.status(st).json({ ok: false, message: err.message });
     }
   });
 
@@ -79,16 +112,17 @@ export function createAutomationRouter() {
         triggerSource: 'MANUAL_UI',
         userRole: effectiveRole,
         context: req.body?.context || {},
+        tenantId: req.tenantId,
       });
       res.json({
         ...run,
-        overview: getAutomationOverview(),
+        overview: getAutomationOverview(25, req.tenantId),
         message: run.ok
           ? `Đã chạy thành công [${run.playbookCode}] trong ${run.durationMs}ms.`
           : run.summary,
       });
     } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
+      res.status(err.statusCode || 400).json({ ok: false, message: err.message });
     }
   });
 
@@ -99,14 +133,15 @@ export function createAutomationRouter() {
       const result = await emitAutomationEvent(eventTopic, payload, {
         userRole: effectiveRole,
         source: 'API_EVENT_BUS',
+        tenantId: req.tenantId,
       });
       res.json({
         ...result,
-        overview: getAutomationOverview(),
+        overview: getAutomationOverview(25, req.tenantId),
         message: `Đã phát sự kiện "${result.eventTopic}" → kích hoạt ${result.triggeredRuns.length} luồng tự động.`,
       });
     } catch (err) {
-      res.status(400).json({ ok: false, message: err.message });
+      res.status(err.statusCode || 400).json({ ok: false, message: err.message });
     }
   });
 

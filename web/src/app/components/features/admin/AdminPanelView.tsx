@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
   CheckCircle2,
   ClipboardList,
   LogOut,
@@ -25,6 +26,7 @@ import { AdminKnowledgeEditor } from './AdminKnowledgeEditor';
 import { AdminSettingsEditor, AdminTasksEditor } from './AdminSettingsTasksEditor';
 import { AdminUsersEditor } from './AdminUsersEditor';
 import { AdminUnlockCard } from './AdminUnlockCard';
+import { SaasControlPlaneView } from '../saas/SaasControlPlaneView';
 
 interface AdminPanelViewProps {
   config: AdminConfigResponse | null;
@@ -35,7 +37,7 @@ interface AdminPanelViewProps {
   onConfigSaved: () => Promise<void>;
 }
 
-type AdminTab = 'scenarios' | 'kb' | 'users' | 'settings' | 'tasks';
+type AdminTab = 'saas' | 'users' | 'scenarios' | 'kb' | 'settings' | 'tasks';
 
 /** Trang quản trị độc lập /admin: quản lý Đa tài khoản SSO, Kịch bản, Hybrid RAG, Prompt & Đầu việc */
 export function AdminPanelView({
@@ -47,7 +49,7 @@ export function AdminPanelView({
   onConfigSaved,
 }: AdminPanelViewProps) {
   const [unlocked, setUnlocked] = useState(() => hasAdminSession() || Boolean(authUser?.isAdmin));
-  const [activeSubTab, setActiveSubTab] = useState<AdminTab>('scenarios');
+  const [activeSubTab, setActiveSubTab] = useState<AdminTab>('saas');
   const [scenarios, setScenarios] = useState<AdminScenarioItem[]>(config?.scenarios || []);
   const [settings, setSettings] = useState<AdminSystemSettings>(
     config?.settings || {
@@ -171,9 +173,10 @@ export function AdminPanelView({
             <div className="flex flex-wrap gap-2">
               {(
                 [
+                  ['saas', 'SaaS Multi-Tenant & Gói cước', Building2],
+                  ['users', 'Tài khoản & SSO', Users],
                   ['scenarios', 'Kịch bản Demo 1-Click', Sparkles],
                   ['kb', 'Kho Tri thức & Vector RAG', ShieldCheck],
-                  ['users', 'Tài khoản & SSO', Users],
                   ['settings', 'Cấu hình & Prompt', Settings],
                   ['tasks', 'Đầu việc 5 Phòng', ClipboardList],
                 ] as const
@@ -193,6 +196,8 @@ export function AdminPanelView({
                 </button>
               ))}
             </div>
+
+            {activeSubTab === 'saas' && <SaasControlPlaneView onTenantSwitched={onConfigSaved} />}
 
             {activeSubTab === 'scenarios' && (
               <AdminScenariosEditor

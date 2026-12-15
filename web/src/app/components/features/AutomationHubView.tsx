@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  CheckCircle2,
-  Clock,
-  Lock,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-  Workflow,
-  Zap,
-} from 'lucide-react';
+import { CheckCircle2, Clock, Lock, Play, Plus, RefreshCw, ShieldAlert, Trash2, Workflow, Zap } from 'lucide-react';
 import type { AutomationOverview, AutomationRunItem, UserRole } from '../../types/studio';
 import { apiClient } from '../../utils/api-client';
 import { KpiCard } from '../ui/KpiCard';
+import { CustomPlaybookModal } from './CustomPlaybookModal';
 
 interface AutomationHubViewProps {
   userRole: UserRole;
@@ -31,6 +23,7 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
   const [data, setData] = useState<AutomationOverview | null>(null);
   const [selectedDept, setSelectedDept] = useState<string>('all');
   const [busyKey, setBusyKey] = useState('');
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [lastRun, setLastRun] = useState<AutomationRunItem | null>(null);
   const [banner, setBanner] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
 
@@ -50,6 +43,8 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
       setData(res.overview);
       setBanner({ tone: 'ok', text: res.message });
       if (onUpdated) await onUpdated();
+    } catch (err) {
+      setBanner({ tone: 'warn', text: err instanceof Error ? err.message : 'Không thể cập nhật trạng thái luồng.' });
     } finally {
       setBusyKey('');
     }
@@ -64,6 +59,8 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
       setLastRun(res);
       setBanner({ tone: res.ok ? 'ok' : 'warn', text: res.message });
       if (onUpdated) await onUpdated();
+    } catch (err) {
+      setBanner({ tone: 'warn', text: err instanceof Error ? err.message : 'Không thể chạy luồng tự động.' });
     } finally {
       setBusyKey('');
     }
@@ -78,6 +75,23 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
       if (res.triggeredRuns[0]) setLastRun(res.triggeredRuns[0]);
       setBanner({ tone: 'ok', text: res.message });
       if (onUpdated) await onUpdated();
+    } catch (err) {
+      setBanner({ tone: 'warn', text: err instanceof Error ? err.message : 'Không thể phát sự kiện Event Bus.' });
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function handleDeleteCustom(id: string, name: string) {
+    if (!window.confirm(`Xóa luồng No-Code "${name}"?`)) return;
+    setBusyKey(`del:${id}`);
+    try {
+      const res = await apiClient.deleteCustomPlaybook(id);
+      setData(res.overview);
+      setBanner({ tone: 'ok', text: res.message });
+      if (onUpdated) await onUpdated();
+    } catch (err) {
+      setBanner({ tone: 'warn', text: err instanceof Error ? err.message : 'Không thể xóa luồng tùy chỉnh.' });
     } finally {
       setBusyKey('');
     }
@@ -87,56 +101,27 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
 
   return (
     <div className="space-y-5">
-      {/* 4 KPI tổng quan */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Luồng đang hoạt động"
-          value={`${data?.summary.activePlaybooks ?? 0} / ${data?.summary.totalPlaybooks ?? 12}`}
-          subtext={`Phủ đủ ${data?.summary.departmentsCovered ?? 6} phòng ban doanh nghiệp`}
-          icon={<Workflow className="h-4 w-4 text-indigo-400" />}
-          accent="indigo"
-        />
-        <KpiCard
-          label="Tổng lượt tự động chạy"
-          value={data?.summary.totalRuns ?? 0}
-          subtext="Ghi đủ 6 file Audit Log từng phiên"
-          icon={<CheckCircle2 className="h-4 w-4 text-emerald-400" />}
-          accent="emerald"
-        />
-        <KpiCard
-          label="Luồng MẬT Air-Gapped"
-          value={data?.summary.secretAirGappedCount ?? 3}
-          subtext="Khóa RBAC MAT-KT-99 · 100% xử lý LAN"
-          icon={<Lock className="h-4 w-4 text-amber-400" />}
-          accent="amber"
-        />
-        <KpiCard
-          label="Cổng Event Bus & Webhook"
-          value="Sẵn sàng"
-          subtext="Endpoint: /webhooks/:source"
-          icon={<Zap className="h-4 w-4 text-emerald-400" />}
-          accent="default"
-        />
+        <KpiCard label="Luồng đang hoạt động" value={`${data?.summary.activePlaybooks ?? 0} / ${data?.summary.totalPlaybooks ?? 12}`} subtext={`Phủ đủ ${data?.summary.departmentsCovered ?? 6} phòng ban · ${data?.summary.customPlaybooks ?? 0} No-Code`} icon={<Workflow className="h-4 w-4 text-indigo-400" />} accent="indigo" />
+        <KpiCard label="Tổng lượt tự động chạy" value={data?.summary.totalRuns ?? 0} subtext="Ghi đủ 6 file Audit Log từng phiên" icon={<CheckCircle2 className="h-4 w-4 text-emerald-400" />} accent="emerald" />
+        <KpiCard label="Luồng MẬT Air-Gapped" value={data?.summary.secretAirGappedCount ?? 3} subtext="Khóa RBAC MAT-KT-99 · 100% xử lý LAN" icon={<Lock className="h-4 w-4 text-amber-400" />} accent="amber" />
+        <KpiCard label="Cổng Event Bus & Webhook" value="Sẵn sàng" subtext="Endpoint: /webhooks/:source" icon={<Zap className="h-4 w-4 text-emerald-400" />} accent="default" />
       </div>
 
-      {/* Thanh giả lập phát sự kiện Event Bus 1-click */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-300">
-              Kích hoạt liên phòng ban theo sự kiện (Event Bus)
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Bấm chọn 1 sự kiện nghiệp vụ để xem các Playbook đang BẬT của nhiều phòng ban tự động chạy đồng loạt:
-            </p>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-300">Kích hoạt liên phòng ban theo sự kiện (Event Bus)</h3>
+            <p className="mt-0.5 text-xs text-slate-400">Bấm chọn 1 sự kiện nghiệp vụ để xem các Playbook đang BẬT của nhiều phòng ban tự động chạy đồng loạt:</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadOverview()}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Làm mới
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setBuilderOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500">
+              <Plus className="h-3.5 w-3.5" /> Tạo Luồng No-Code
+            </button>
+            <button type="button" onClick={() => void loadOverview()} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800">
+              <RefreshCw className="h-3.5 w-3.5" /> Làm mới
+            </button>
+          </div>
         </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
@@ -234,6 +219,11 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
                       {pb.code}
                     </span>
                     <span className="text-[11px] font-semibold text-slate-400">{pb.departmentLabel}</span>
+                    {pb.isCustom && (
+                      <span className="rounded-md bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                        No-Code
+                      </span>
+                    )}
                     {pb.securityLevel === 'SECRET' && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-950/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                         <Lock className="h-2.5 w-2.5" /> MẬT Air-Gap
@@ -263,19 +253,43 @@ export function AutomationHubView({ userRole, onUpdated }: AutomationHubViewProp
                 <Clock className="h-3.5 w-3.5 text-slate-500" />
                 {pb.triggerSpec}
               </span>
-              <button
-                type="button"
-                disabled={busyKey === `run:${pb.id}`}
-                onClick={() => void handleRun(pb.id)}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-              >
-                <Play className="h-3 w-3" />
-                {busyKey === `run:${pb.id}` ? 'Đang chạy...' : 'Chạy ngay'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                {pb.isCustom && (
+                  <button
+                    type="button"
+                    disabled={busyKey === `del:${pb.id}`}
+                    onClick={() => void handleDeleteCustom(pb.id, pb.name)}
+                    aria-label={`Xóa ${pb.name}`}
+                    className="rounded-lg border border-rose-500/40 p-1.5 text-rose-300 hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busyKey === `run:${pb.id}`}
+                  onClick={() => void handleRun(pb.id)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  <Play className="h-3 w-3" />
+                  {busyKey === `run:${pb.id}` ? 'Đang chạy...' : 'Chạy ngay'}
+                </button>
+              </div>
             </div>
           </div>
         ))}
       </div>
+
+      <CustomPlaybookModal
+        isOpen={builderOpen}
+        onClose={() => setBuilderOpen(false)}
+        builderMeta={data?.builderMeta}
+        onCreated={async (nextOverview, msg) => {
+          setData(nextOverview);
+          setBanner({ tone: 'ok', text: msg });
+          if (onUpdated) await onUpdated();
+        }}
+      />
     </div>
   );
 }

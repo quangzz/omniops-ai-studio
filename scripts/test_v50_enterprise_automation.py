@@ -64,7 +64,7 @@ def main():
 
     try:
         health = wait_server()
-        assert health.get('version') in ('5.0.0', '5.1.0', '5.2.0'), f"Sai version: {health.get('version')}"
+        assert health.get('version') in ('5.0.0', '5.1.0', '5.2.0', '6.0.0'), f"Sai version: {health.get('version')}"
         assert health.get('connectorsCount') == 14, f"Cần 14 connectors, nhận: {health.get('connectorsCount')}"
         assert health.get('automation', {}).get('totalPlaybooks') == 12, 'Thiếu 12 Playbooks'
         assert health.get('localAi', {}).get('totalNodes') >= 2, 'Thiếu node Local AI mặc định'

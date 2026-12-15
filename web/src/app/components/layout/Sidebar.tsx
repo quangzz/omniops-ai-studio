@@ -1,18 +1,5 @@
-import {
-  Activity,
-  Bot,
-  Boxes,
-  Briefcase,
-  Cpu,
-  LayoutDashboard,
-  Lock,
-  Plug,
-  Settings,
-  ShoppingCart,
-  Sparkles,
-  Workflow,
-} from 'lucide-react';
-import type { AuthUser, HealthResponse, NavTab, ThemeMode, UserRole } from '../../types/studio';
+import { Activity, Bot, Boxes, Briefcase, Building2, Cpu, LayoutDashboard, Lock, Plug, Settings, ShoppingCart, Sparkles, Workflow } from 'lucide-react';
+import type { AuthUser, HealthResponse, NavTab, SaasCurrentResponse, ThemeMode, UserRole } from '../../types/studio';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -23,6 +10,8 @@ interface SidebarProps {
   onOpenAdmin: () => void;
   studioTitle?: string;
   health: HealthResponse | null;
+  saasCurrent?: SaasCurrentResponse | null;
+  onSwitchTenant?: (tenantId: string) => void;
 }
 
 interface NavItemConfig {
@@ -105,6 +94,8 @@ export function Sidebar({
   onOpenAdmin,
   studioTitle = 'OmniOps ERP',
   health,
+  saasCurrent,
+  onSwitchTenant,
 }: SidebarProps) {
   const isDark = theme === 'dark';
   const isFullAccess = userRole === 'bgd' || Boolean(authUser?.isAdmin);
@@ -186,11 +177,44 @@ export function Sidebar({
               {studioTitle}
             </div>
             <div className={`truncate text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              SaaS ERP &amp; AI v5.2
+              SaaS ERP &amp; AI v6.0
             </div>
           </div>
         </button>
       </div>
+
+      {/* Bộ chuyển đổi Không gian Doanh nghiệp Multi-Tenant (Gói 1) */}
+      {saasCurrent?.tenant && (
+        <div className={`hidden border-b px-3 py-2.5 lg:block ${isDark ? 'border-slate-800/80' : 'border-slate-100'}`}>
+          <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <Building2 className="h-3 w-3" /> Doanh nghiệp
+            </span>
+            <span className="rounded bg-indigo-600/15 px-1.5 py-0.5 font-bold text-indigo-500">
+              {saasCurrent.tenant.planName.split(' ')[0]}
+            </span>
+          </div>
+          {saasCurrent.canSwitchTenants && saasCurrent.availableTenants.length > 1 && onSwitchTenant ? (
+            <select
+              aria-label="Chọn Không gian Doanh nghiệp"
+              value={saasCurrent.tenant.id}
+              onChange={(e) => onSwitchTenant(e.target.value)}
+              className={`w-full rounded-lg border px-2 py-1 text-xs font-semibold outline-none ${
+                isDark ? 'border-slate-800 bg-slate-900 text-slate-200' : 'border-slate-200 bg-slate-50 text-slate-800'
+              }`}
+            >
+              {saasCurrent.availableTenants.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          ) : (
+            <div className="flex items-center gap-1.5 truncate text-xs font-semibold">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: saasCurrent.tenant.brandColor }} />
+              <span className="truncate">{saasCurrent.tenant.name}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Điều hướng 3 tầng (cuộn ngang gọn trên mobile, chia nhóm rõ trên desktop) */}
       <nav aria-label="Điều hướng chính" className="flex gap-1 overflow-x-auto px-3 py-2.5 lg:flex-1 lg:flex-col lg:gap-4 lg:overflow-y-auto lg:p-3">

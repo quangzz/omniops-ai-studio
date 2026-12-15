@@ -82,6 +82,7 @@ export function createAuthRouter() {
         adminLevel,
         isSuperAdmin: Boolean(req.auth.isSuperAdmin || adminLevel === 'superadmin'),
         isAdmin: Boolean(req.auth.isAdmin || adminLevel !== 'staff'),
+        tenantId: req.auth.tenantId || req.tenantId || 'tenant_omniops_hq',
         provider: req.auth.provider,
         tokenType: req.auth.tokenType,
       },
@@ -183,27 +184,33 @@ export function createAuthRouter() {
     }
   });
 
-  /** Quản trị Đa Tài Khoản (/api/admin/users) — SuperAdmin quản lý toàn bộ; Admin chỉ quản lý Nhân viên (STAFF) */
+  /** Quản trị Đa Tài Khoản (/api/admin/users) — SuperAdmin xem toàn bộ/lọc theo Tenant; Admin chỉ quản lý STAFF cùng Tenant */
   router.get('/api/admin/users', requireAdminAuth, (req, res) => {
+    const scopeTenant = req.auth?.isSuperAdmin
+      ? String(req.query?.tenantId || '').trim() || null
+      : req.auth?.tenantId || req.tenantId || 'tenant_omniops_hq';
     res.json({
       ok: true,
       actorLevel: req.auth?.adminLevel || 'admin',
       actorIsSuperAdmin: Boolean(req.auth?.isSuperAdmin),
-      users: listUsers(),
+      tenantId: scopeTenant,
+      users: listUsers(scopeTenant),
     });
   });
 
   router.post('/api/admin/users', requireAdminAuth, (req, res) => {
     try {
-      const created = createUser(req.body || {}, req.auth);
-      trackEvent('admin_create_user', { role: created.role, adminLevel: created.adminLevel, by: req.auth?.email });
+      const payload = { ...(req.body || {}) };
+      if (!payload.tenantId && req.tenantId) payload.tenantId = req.tenantId;
+      const created = createUser(payload, req.auth);
+      trackEvent('admin_create_user', { role: created.role, adminLevel: created.adminLevel, tenantId: created.tenantId, by: req.auth?.email });
       res.status(201).json({
         ok: true,
         user: created,
         message: `Đã tạo tài khoản ${created.email} (${created.adminLevel.toUpperCase()} · ${created.role}) thành công!`,
       });
     } catch (err) {
-      const status = String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400;
+      const status = err.statusCode || (String(err.message || '').startsWith('Từ chối phân quyền') ? 403 : 400);
       res.status(status).json({ ok: false, message: err.message });
     }
   });

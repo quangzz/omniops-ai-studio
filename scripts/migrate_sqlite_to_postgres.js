@@ -20,8 +20,10 @@ const requireFromServer = createRequire(path.join(ROOT_DIR, 'server', 'package.j
 const SQLITE_PATH = process.env.SQLITE_DB_PATH || path.join(ROOT_DIR, 'data', 'omniops.sqlite');
 const DRY_RUN = process.argv.includes('--dry-run');
 
-// Toàn bộ 29 bảng nghiệp vụ ERP, AMIS Bridge, Local AI & Automation v5.1 cần migrate sang PostgreSQL
+// Toàn bộ 31 bảng nghiệp vụ ERP, SaaS Multi-Tenant, AMIS Bridge, Local AI & Automation v6.0 cần migrate sang PostgreSQL
 const ERP_TABLES = [
+  'tenants',
+  'tenant_usage_monthly',
   'users',
   'admin_config',
   'knowledge_docs',
@@ -95,6 +97,8 @@ async function main() {
 
   try {
     await client.query('BEGIN');
+    // Kích hoạt sẵn pgvector extension trên PostgreSQL 16 nếu có hỗ trợ
+    await client.query('CREATE EXTENSION IF NOT EXISTS vector;').catch(() => {});
     let migratedTotal = 0;
 
     for (const { table, cols, rows } of inventory) {

@@ -8,11 +8,12 @@ import type {
   ExecutionMode,
   HealthResponse,
   NavTab,
+  SaasCurrentResponse,
   StudioMode,
   ThemeMode,
   UserRole,
 } from './types/studio';
-import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl } from './utils/api-client';
+import { apiClient, consumeSsoHashToken, discoverLiveBackendUrl, resolveApiUrl, setActiveTenantId } from './utils/api-client';
 import { checkIsAdminPath, readInitialTab, readInitialTheme } from './utils/workspace-helpers';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { Sidebar } from './components/layout/Sidebar';
@@ -35,6 +36,7 @@ export function App() {
   const [userRole, setUserRole] = useState<UserRole>('bgd');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [saasCurrent, setSaasCurrent] = useState<SaasCurrentResponse | null>(null);
   const [dataset, setDataset] = useState<DatasetSummaryResponse | null>(null);
   const [adminConfig, setAdminConfig] = useState<AdminConfigResponse | null>(null);
   const [lastResult, setLastResult] = useState<AgentRunResult | null>(null);
@@ -67,13 +69,15 @@ export function App() {
 
   const loadWorkspaceData = useCallback(async () => {
     try {
-      const [h, d, cfg] = await Promise.all([
+      const [h, d, cfg, saas] = await Promise.all([
         apiClient.getHealth(),
         apiClient.getDatasetSummary(),
         apiClient.getPublicConfig().catch(() => null),
+        apiClient.getCurrentSaasTenant().catch(() => null),
       ]);
       setHealth(h);
       setDataset(d);
+      if (saas) setSaasCurrent(saas);
       if (cfg) {
         setAdminConfig(cfg);
         if (cfg.settings?.defaultExecutionMode) setExecutionMode(cfg.settings.defaultExecutionMode);
@@ -212,8 +216,13 @@ export function App() {
           theme={theme}
           onSelectTab={handleTabChange}
           onOpenAdmin={() => navigateRoute(true)}
-          studioTitle={adminConfig?.settings?.studioTitle || 'OmniOps ERP'}
+          studioTitle={saasCurrent?.tenant?.name || adminConfig?.settings?.studioTitle || 'OmniOps ERP'}
           health={health}
+          saasCurrent={saasCurrent}
+          onSwitchTenant={(nextId) => {
+            setActiveTenantId(nextId);
+            void loadWorkspaceData();
+          }}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
