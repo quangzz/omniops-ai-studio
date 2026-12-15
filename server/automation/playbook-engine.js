@@ -61,7 +61,7 @@ const DEFAULT_PLAYBOOKS = [
     id: 'pb_wh_bom_transfer',
     code: 'P2.1',
     department: 'warehouse',
-    name: 'Tách BOM bộ bàn ghế & Đề xuất Điều chuyển kho',
+    name: 'Tách BOM Combo sản phẩm & Đề xuất Điều chuyển kho',
     description: 'Tự bóc tách mã Combo thành Master SKU lẻ khi đơn xác nhận, kiểm tra thiếu hàng ở kho giao để gợi ý điều chuyển liên kho.',
     trigger_type: 'EVENT',
     trigger_spec: 'Khi sự kiện order.confirmed phát sinh',
