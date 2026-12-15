@@ -1,8 +1,8 @@
 """
-Kiểm thử E2E Phân cấp 3 Cấp Quyền (SUPERADMIN > ADMIN > STAFF) & Bộ Tài khoản Nhân viên Govi:
-1. Đăng nhập thành công đủ 10 tài khoản Govi (2 SuperAdmin, 2 Admin, 6 Nhân viên phòng ban)
+Kiểm thử E2E Phân cấp 3 Cấp Quyền (SUPERADMIN > ADMIN > STAFF) & Bộ Tài khoản Nhân viên OmniOps (@omniops.vn):
+1. Đăng nhập thành công đủ 10 tài khoản OmniOps (2 SuperAdmin, 2 Admin, 6 Nhân viên phòng ban)
 2. SuperAdmin toàn quyền: tạo/nâng/hạ Admin, sửa Local AI Policy, sửa Connector Config, Reset config
-3. Admin thường (admin@govi.vn):
+3. Admin thường (admin@omniops.vn):
    - ĐƯỢC tạo, cập nhật, đổi mật khẩu, xóa tài khoản Nhân viên (STAFF)
    - BỊ CHẶN 403 khi cố tạo/sửa/xóa Admin hoặc SuperAdmin (Anti-Privilege Escalation)
    - BỊ CHẶN 403 khi cố đổi Local AI Policy, sửa Connector Config, hoặc Reset toàn hệ thống
@@ -74,18 +74,18 @@ def main():
     try:
         wait_server()
 
-        # 1. Đăng nhập kiểm tra đủ bộ 10 tài khoản Govi (2 SuperAdmin + 2 Admin + 6 Nhân viên)
+        # 1. Đăng nhập kiểm tra đủ bộ 10 tài khoản OmniOps (2 SuperAdmin + 2 Admin + 6 Nhân viên)
         accounts = [
             ('quangsicmedia@gmail.com', 'Apero@2026', 'superadmin', 'bgd'),
-            ('superadmin@govi.vn', 'SuperAdmin@2026', 'superadmin', 'bgd'),
-            ('admin@govi.vn', 'Admin@2026', 'admin', 'bgd'),
-            ('admin.it@govi.vn', 'Admin@2026', 'admin', 'product_growth'),
-            ('ketoan@govi.vn', 'Govi@2026', 'staff', 'ke_toan'),
-            ('sale.b2b@govi.vn', 'Govi@2026', 'staff', 'sale'),
-            ('sale.showroom@govi.vn', 'Govi@2026', 'staff', 'sale'),
-            ('kho.geleximco@govi.vn', 'Govi@2026', 'staff', 'kho'),
-            ('marketing@govi.vn', 'Govi@2026', 'staff', 'marketing'),
-            ('hcns@govi.vn', 'Govi@2026', 'staff', 'product_growth'),
+            ('superadmin@omniops.vn', 'SuperAdmin@2026', 'superadmin', 'bgd'),
+            ('admin@omniops.vn', 'Admin@2026', 'admin', 'bgd'),
+            ('admin.ops@omniops.vn', 'Admin@2026', 'admin', 'product_growth'),
+            ('ketoan@omniops.vn', 'OmniOps@2026', 'staff', 'ke_toan'),
+            ('sale.b2b@omniops.vn', 'OmniOps@2026', 'staff', 'sale'),
+            ('sale.retail@omniops.vn', 'OmniOps@2026', 'staff', 'sale'),
+            ('kho@omniops.vn', 'OmniOps@2026', 'staff', 'kho'),
+            ('marketing@omniops.vn', 'OmniOps@2026', 'staff', 'marketing'),
+            ('hcns@omniops.vn', 'OmniOps@2026', 'staff', 'product_growth'),
         ]
         tokens = {}
         for email, pw, exp_level, exp_role in accounts:
@@ -93,16 +93,16 @@ def main():
             assert user['adminLevel'] == exp_level, f'{email}: expected {exp_level}, got {user}'
             assert user['role'] == exp_role, f'{email}: expected role {exp_role}, got {user}'
             tokens[email] = hdr
-        print(f'[PASS 1/5] All {len(accounts)} Govi accounts (2 SuperAdmin, 2 Admin, 6 Staff) login & claims OK')
+        print(f'[PASS 1/5] All {len(accounts)} OmniOps accounts (2 SuperAdmin, 2 Admin, 6 Staff) login & claims OK')
 
-        super_hdr = tokens['superadmin@govi.vn']
-        admin_hdr = tokens['admin@govi.vn']
-        sale_hdr = tokens['sale.b2b@govi.vn']
-        kt_hdr = tokens['ketoan@govi.vn']
+        super_hdr = tokens['superadmin@omniops.vn']
+        admin_hdr = tokens['admin@omniops.vn']
+        sale_hdr = tokens['sale.b2b@omniops.vn']
+        kt_hdr = tokens['ketoan@omniops.vn']
 
         # 2. Admin thường: ĐƯỢC tạo/sửa/xóa Nhân viên (STAFF)
         st, created_staff = req('POST', '/api/admin/users', {
-            'email': 'nhanvien.moi@govi.vn',
+            'email': 'nhanvien.moi@omniops.vn',
             'displayName': 'Nhân viên Kinh doanh Mới',
             'password': 'StaffNew@2026',
             'role': 'sale',
@@ -119,7 +119,7 @@ def main():
         assert st_esc1 == 403, f'Admin nâng cấp lên Admin phải bị chặn 403, nhận {st_esc1}'
 
         st_esc2, _ = req('POST', '/api/admin/users', {
-            'email': 'fake.admin@govi.vn',
+            'email': 'fake.admin@omniops.vn',
             'displayName': 'Fake Admin',
             'password': 'Password123',
             'role': 'bgd',
@@ -128,7 +128,7 @@ def main():
         assert st_esc2 == 403, f'Admin tạo Admin phải bị chặn 403, nhận {st_esc2}'
 
         # Admin thường: BỊ CHẶN 403 khi cố sửa/xóa tài khoản SuperAdmin
-        st_esc3, _ = req('DELETE', '/api/admin/users/usr_govi_superadmin', headers=admin_hdr)
+        st_esc3, _ = req('DELETE', '/api/admin/users/usr_omni_superadmin', headers=admin_hdr)
         assert st_esc3 == 403, f'Admin xóa SuperAdmin phải bị chặn 403, nhận {st_esc3}'
 
         # Admin thường xóa được nhân viên vừa tạo
@@ -153,7 +153,7 @@ def main():
         st_conn_ok, _ = req('PUT', '/api/connectors/lark_webhook/config', {'enabled': True, 'config': {}}, headers=super_hdr)
         assert st_conn_ok == 200
         st_mk_adm, adm_new = req('POST', '/api/admin/users', {
-            'email': 'admin.hcm@govi.vn',
+            'email': 'admin.hcm@omniops.vn',
             'displayName': 'Admin Chi nhánh TP.HCM',
             'password': 'AdminHcm@2026',
             'role': 'bgd',

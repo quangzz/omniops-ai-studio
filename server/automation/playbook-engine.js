@@ -34,7 +34,7 @@ const DEFAULT_PLAYBOOKS = [
     code: 'P1.1',
     department: 'sales',
     name: 'Báo giá Dự án B2B & Check tồn 2 miền HN–HCM',
-    description: 'Tự kiểm tra tồn kho khả dụng tại Geleximco & Showroom, tách bộ Combo BOM và lập nháp báo giá dự án trong 30 giây.',
+    description: 'Tự kiểm tra tồn kho khả dụng tại Kho Trung tâm HN & Chi nhánh HCM, tách bộ Combo BOM và lập nháp báo giá dự án trong 30 giây.',
     trigger_type: 'EVENT',
     trigger_spec: 'Khi có yêu cầu báo giá hoặc tạo đơn B2B',
     event_topic: 'quote.requested',
@@ -160,7 +160,7 @@ const DEFAULT_PLAYBOOKS = [
     code: 'P5.2',
     department: 'marketing_cs',
     name: 'Trợ lý AI Tư vấn Sản phẩm & Tra cứu Bảo hành 24/7',
-    description: 'Tra cứu tồn kho thực, thông số nội thất & tình trạng bảo hành bằng Local RAG (khóa cứng ẩn 100% giá vốn).',
+    description: 'Tra cứu tồn kho thực, thông số sản phẩm & tình trạng bảo hành bằng Local RAG (khóa cứng ẩn 100% giá vốn).',
     trigger_type: 'EVENT',
     trigger_spec: 'Khi khách nhắn tin Zalo OA / Website',
     event_topic: 'customer.inquiry',
@@ -545,9 +545,9 @@ function computePlaybookFacts(pb, userRole = 'bgd', extraContext = {}) {
     }
     case 'pb_cs_warranty_ai': {
       return {
-        headline: `Trợ lý CSKH & Bảo hành 24/7 sẵn sàng trên ${inv.products?.length || 0} mã sản phẩm nội thất (đã khóa cứng ẩn giá vốn).`,
+        headline: `Trợ lý CSKH & Bảo hành 24/7 sẵn sàng trên ${inv.products?.length || 0} mã sản phẩm (đã khóa cứng ẩn giá vốn).`,
         metrics: { catalogItems: inv.products?.length || 0, kbDocs: dataset.knowledgeBase?.length || 0 },
-        actions: ['Sẵn sàng tra cứu tồn kho Geleximco/Nguyễn Khang & mã bảo hành bằng SĐT khách hàng.'],
+        actions: ['Sẵn sàng tra cứu tồn kho đa chi nhánh (HN / TP.HCM) & mã bảo hành bằng SĐT khách hàng.'],
       };
     }
     case 'pb_exec_morning_brief': {

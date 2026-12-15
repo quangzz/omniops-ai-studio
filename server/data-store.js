@@ -153,8 +153,9 @@ function ensureDatasetSeeded() {
   const db = getDb();
   const existing = db.prepare('SELECT id, tasks_json FROM dataset_state WHERE id = 1').get();
   if (existing) {
-    // Tự nâng cấp nhẹ bộ đầu việc mẫu không dấu cũ sang tiếng Việt có dấu chuẩn Govi nếu chưa chỉnh tay
-    if (String(existing.tasks_json || '').includes('Doi soat vi Shopee thang 11 voi MISA')) {
+    // Tự nâng cấp bộ đầu việc mẫu cũ sang bộ đầu việc trung lập OmniOps Enterprise nếu chưa chỉnh tay
+    const rawTasksStr = String(existing.tasks_json || '');
+    if (rawTasksStr.includes('Doi soat vi Shopee thang 11 voi MISA') || rawTasksStr.includes('"GV-001"')) {
       const cleanTasks = loadDefaultTasks();
       db.prepare('UPDATE dataset_state SET tasks_json = ?, updated_at = ? WHERE id = 1').run(
         JSON.stringify(cleanTasks),

@@ -68,7 +68,7 @@ export function AmisNoApiBridgeView({ sectionMode = 'full', onDatasetUpdated }: 
       setTourStep(3);
       setAutoAskSignal({
         id: Date.now(),
-        question: 'Bên mình cần mua 30 chiếc ghế công thái học cho văn phòng mới, kho Geleximco có đủ giao ngay không?',
+        question: 'Bên mình cần mua 30 bộ thiết bị hội nghị AI 4K Pro cho chi nhánh mới, kho Trung tâm Hà Nội có đủ giao ngay không?',
         role: 'end_user',
       });
       setBanner({ tone: 'ok', text: 'Hoàn tất chạy thử tự động 3 bước MISA AMIS → Kho → Khách hàng!' });
@@ -110,7 +110,7 @@ export function AmisNoApiBridgeView({ sectionMode = 'full', onDatasetUpdated }: 
         <KpiCard
           label="Hàng sẵn bán (2 Kho)"
           value={data ? `${data.kpis.totalAvailableUnits} sp (${data.kpis.distinctSkus} mẫu)` : '...'}
-          subtext="Tổng kho Geleximco & Showroom Nguyễn Khang"
+          subtext="Kho Trung tâm Hà Nội & Kho Chi nhánh TP.HCM"
           accent="emerald"
         />
         <KpiCard

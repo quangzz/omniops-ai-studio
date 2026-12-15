@@ -19,7 +19,7 @@ export function LocalAiHubView({ userRole, onUpdated }: LocalAiHubViewProps) {
   const [busyId, setBusyId] = useState('');
   const [editingNode, setEditingNode] = useState<LocalAiNode | null | undefined>(undefined);
   const [notice, setNotice] = useState('');
-  const [testPrompt, setTestPrompt] = useState('Xác nhận kết nối máy chủ AI nội bộ Govi và gợi ý 2 lợi ích cho Kho vận.');
+  const [testPrompt, setTestPrompt] = useState('Xác nhận kết nối máy chủ AI nội bộ OmniOps và gợi ý 2 lợi ích cho Kho vận.');
   const [testResult, setTestResult] = useState<LocalAiTestResponse | null>(null);
 
   const loadOverview = useCallback(async () => {

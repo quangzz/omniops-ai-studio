@@ -9,7 +9,7 @@ export interface DemoScenario {
   prompt: string;
 }
 
-/** Bộ 4 kịch bản Demo 1-Click phục vụ trình bày trực tiếp trước hội đồng Apero & GOVI */
+/** Bộ 4 kịch bản Demo 1-Click chuẩn cho Nền tảng SaaS OmniOps AI Studio & ERP */
 export const DEMO_SCENARIOS: DemoScenario[] = [
   {
     id: 'ops-full',

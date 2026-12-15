@@ -17,7 +17,7 @@ export function AdminSettingsEditor({ settings, onChange, onSave, onResetAll, sa
         <div>
           <h3 className="text-sm font-bold text-white">Cấu hình Hệ thống & Chỉ thị Điều hành Manager_Agent</h3>
           <p className="text-xs text-slate-400">
-            Tùy chỉnh tên thương hiệu Studio (VD: đổi sang Apero Edition / GOVI Edition) và chỉ thị chỉ đạo trực tiếp n8n.
+            Tùy chỉnh tên thương hiệu Studio (VD: OmniOps SaaS Enterprise / Workspace doanh nghiệp của bạn) và chỉ thị chỉ đạo trực tiếp n8n.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

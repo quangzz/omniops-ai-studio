@@ -76,7 +76,7 @@ export function LocalAiNodeModal({ initialNode, onClose, onSave }: LocalAiNodeMo
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="VD: GPU Server Văn phòng Govi (Ollama)"
+              placeholder="VD: GPU Server Văn phòng (Ollama)"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100 outline-none focus:border-indigo-500"
             />
           </div>

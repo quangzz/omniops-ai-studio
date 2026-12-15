@@ -12,15 +12,15 @@ interface AuthLoginModalProps {
 }
 
 const QUICK_ACCOUNTS = [
-  { label: 'SuperAdmin BGĐ', email: 'quangsicmedia@gmail.com', pass: 'Apero@2026', tier: 'superadmin' as const },
-  { label: 'SuperAdmin Govi', email: 'superadmin@govi.vn', pass: 'SuperAdmin@2026', tier: 'superadmin' as const },
-  { label: 'Admin Vận hành', email: 'admin@govi.vn', pass: 'Admin@2026', tier: 'admin' as const },
-  { label: 'Kế toán trưởng', email: 'ketoan@govi.vn', pass: 'Govi@2026', tier: 'staff' as const },
-  { label: 'Sale B2B (Khóa Mật)', email: 'sale.b2b@govi.vn', pass: 'Govi@2026', tier: 'staff' as const },
-  { label: 'Thủ kho Geleximco', email: 'kho.geleximco@govi.vn', pass: 'Govi@2026', tier: 'staff' as const },
+  { label: 'SuperAdmin Founder', email: 'quangsicmedia@gmail.com', pass: 'Apero@2026', tier: 'superadmin' as const },
+  { label: 'SuperAdmin Hệ thống', email: 'superadmin@omniops.vn', pass: 'SuperAdmin@2026', tier: 'superadmin' as const },
+  { label: 'Admin Vận hành', email: 'admin@omniops.vn', pass: 'Admin@2026', tier: 'admin' as const },
+  { label: 'Kế toán trưởng', email: 'ketoan@omniops.vn', pass: 'OmniOps@2026', tier: 'staff' as const },
+  { label: 'Sale B2B (Khóa Mật)', email: 'sale.b2b@omniops.vn', pass: 'OmniOps@2026', tier: 'staff' as const },
+  { label: 'Quản lý Tổng kho', email: 'kho@omniops.vn', pass: 'OmniOps@2026', tier: 'staff' as const },
 ];
 
-/** Hộp thoại đăng nhập SSO (Google/Lark) & Tài khoản 3 cấp quyền (SuperAdmin / Admin / Nhân viên Govi) */
+/** Hộp thoại đăng nhập SSO (Google/Lark) & Tài khoản 3 cấp quyền (SuperAdmin / Admin / Nhân viên OmniOps) */
 export function AuthLoginModal({ isOpen, onClose, providers, onAuthenticated }: AuthLoginModalProps) {
   const [email, setEmail] = useState('quangsicmedia@gmail.com');
   const [password, setPassword] = useState('');

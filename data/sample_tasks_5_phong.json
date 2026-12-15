@@ -1,41 +1,41 @@
 [
   {
-    "task_id": "GV-001",
+    "task_id": "OP-001",
     "phong_ban": "Kế toán",
     "nguoi_phu_trach": "Lan Anh",
-    "ten_viec": "Đối soát 3 chiều doanh thu sàn & công nợ B2B trên MISA AMIS",
+    "ten_viec": "Đối soát 3 chiều doanh thu đa kênh & công nợ B2B trên MISA AMIS",
     "han_chot": "2026-12-12",
     "trang_thai": "DANG_LAM"
   },
   {
-    "task_id": "GV-002",
+    "task_id": "OP-002",
     "phong_ban": "Kho vận",
     "nguoi_phu_trach": "Minh Tuấn",
-    "ten_viec": "Kiểm đếm tồn kho Geleximco & nhập hoàn ghế công thái học theo QT-KHO-01",
+    "ten_viec": "Kiểm đếm tồn Kho Trung tâm Hà Nội & nhập hoàn thiết bị theo QT-KHO-01",
     "han_chot": "2026-12-13",
     "trang_thai": "CHUA_LAM"
   },
   {
-    "task_id": "GV-003",
+    "task_id": "OP-003",
     "phong_ban": "CSKH & Marketing",
     "nguoi_phu_trach": "Thu Hà",
-    "ten_viec": "Rà soát tin Zalo ZNS bảo hành điện tử & kịch bản chiến dịch cuối năm",
+    "ten_viec": "Rà soát tin Zalo ZNS bảo hành điện tử & kịch bản chiến dịch khách hàng B2B",
     "han_chot": "2026-12-14",
     "trang_thai": "DANG_LAM"
   },
   {
-    "task_id": "GV-004",
+    "task_id": "OP-004",
     "phong_ban": "Kinh doanh B2B",
     "nguoi_phu_trach": "Hoàng Nam",
-    "ten_viec": "Chốt báo giá 20 ghế Ergonomic dự án CMC & giữ chỗ kho Miền Bắc",
+    "ten_viec": "Chốt báo giá 20 bộ thiết bị dự án Minh Khôi & giữ chỗ Kho Trung tâm",
     "han_chot": "2026-12-11",
     "trang_thai": "HOAN_THANH"
   },
   {
-    "task_id": "GV-005",
+    "task_id": "OP-005",
     "phong_ban": "HCNS",
     "nguoi_phu_trach": "Ngọc Mai",
-    "ten_viec": "Cập nhật bộ nội quy SOP nội bộ lên Kho tri thức Local AI RAG",
+    "ten_viec": "Cập nhật bộ nội quy SOP vận hành lên Kho tri thức Local AI RAG",
     "han_chot": "2026-12-13",
     "trang_thai": "CHUA_LAM"
   }

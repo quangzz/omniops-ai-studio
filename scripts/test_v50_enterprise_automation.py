@@ -1,6 +1,6 @@
 """
 Kiểm thử E2E OmniOps Enterprise Automation & Local AI On-Premise v5.0:
-1. /api/health trả version=5.0.0, localAi, automation (12 playbooks), connectorsCount=14
+1. /api/health trả version=5.1.0, localAi, automation (12 playbooks), connectorsCount=14
 2. Local AI Hub: CRUD node LAN (Ollama/OpenAI-compatible), Probe LAN, cập nhật Air-Gapped Policy, Test Inference
 3. Automation Hub: 12 Playbooks phủ 6 phòng ban, Bật/Tắt playbook, chạy Playbook từng phòng ban
 4. Bảo mật RBAC MAT-KT-99 trên Playbook MẬT: vai trò Sale bị chặn, BGĐ chạy thành công
@@ -11,7 +11,6 @@ Kiểm thử E2E OmniOps Enterprise Automation & Local AI On-Premise v5.0:
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
@@ -49,7 +48,7 @@ def wait_server():
         except Exception:
             pass
         time.sleep(0.3)
-    raise RuntimeError('Server v5.0 không khởi động kịp trong 12s')
+    raise RuntimeError('Server không khởi động kịp trong 12s')
 
 
 def main():
@@ -64,13 +63,12 @@ def main():
     proc = subprocess.Popen(['node', 'index.js'], cwd=SERVER_DIR, env=env, stdout=log_fp, stderr=log_fp)
 
     try:
-        # 1. Health v5.0 / v5.1
         health = wait_server()
-        assert health.get('version') in ('5.0.0', '5.1.0'), f"Sai version: {health.get('version')}"
+        assert health.get('version') in ('5.0.0', '5.1.0', '5.2.0'), f"Sai version: {health.get('version')}"
         assert health.get('connectorsCount') == 14, f"Cần 14 connectors, nhận: {health.get('connectorsCount')}"
         assert health.get('automation', {}).get('totalPlaybooks') == 12, 'Thiếu 12 Playbooks'
         assert health.get('localAi', {}).get('totalNodes') >= 2, 'Thiếu node Local AI mặc định'
-        print('[PASS 1/6] /api/health v5.1.0 | 14 Connectors | 12 Playbooks | Local AI Router ready')
+        print('[PASS 1/6] /api/health | 14 Connectors | 12 Playbooks | Local AI Router ready')
 
         st, bgd_sess = req('POST', '/api/auth/session', {'userRole': 'bgd'})
         bgd_hdr = {'x-omniops-session': bgd_sess['sessionToken']}
@@ -79,23 +77,23 @@ def main():
         st, ov = req('GET', '/api/local-ai/overview')
         assert st == 200 and ov['policy']['airGappedStrict'] is True
         st, added = req('POST', '/api/local-ai/nodes', {
-            'nodeId': 'govi-test-node',
-            'name': 'GPU Test Office Govi',
+            'nodeId': 'omni-test-node',
+            'name': 'GPU Test Office Node',
             'protocol': 'openai_compatible',
             'baseUrl': 'http://127.0.0.1:59998/v1',
             'tier': 'fast',
             'defaultModel': 'qwen2.5:14b-instruct',
             'embeddingModel': 'bge-m3',
         }, headers=bgd_hdr)
-        assert st == 200 and added['node']['nodeId'] == 'govi-test-node'
-        st, probed = req('POST', '/api/local-ai/nodes/govi-test-node/probe', {}, headers=bgd_hdr)
+        assert st == 200 and added['node']['nodeId'] == 'omni-test-node'
+        st, probed = req('POST', '/api/local-ai/nodes/omni-test-node/probe', {}, headers=bgd_hdr)
         assert st == 200 and probed['node']['lastStatus'] == 'OFFLINE'
         st, pol = req('PUT', '/api/local-ai/policy', {'maxConcurrency': 4, 'airGappedStrict': True}, headers=bgd_hdr)
         assert st == 200 and pol['policy']['maxConcurrency'] == 4
-        st, test_inf = req('POST', '/api/local-ai/test', {'nodeId': 'govi-test-node', 'prompt': 'Xin chào Govi'}, headers=bgd_hdr)
+        st, test_inf = req('POST', '/api/local-ai/test', {'nodeId': 'omni-test-node', 'prompt': 'Xin chào OmniOps'}, headers=bgd_hdr)
         assert st == 200 and test_inf['ok'] and test_inf['blockedCloudByAirGap'] is True
-        st, deleted = req('DELETE', '/api/local-ai/nodes/govi-test-node', headers=bgd_hdr)
-        assert st == 200 and deleted['deletedId'] == 'govi-test-node'
+        st, deleted = req('DELETE', '/api/local-ai/nodes/omni-test-node', headers=bgd_hdr)
+        assert st == 200 and deleted['deletedId'] == 'omni-test-node'
         print('[PASS 2/6] Local AI Hub: CRUD + Probe LAN + Policy Air-Gapped + Test Fallback OK')
 
         # 3. Automation Hub: 6 phòng ban & chạy Playbook thật
@@ -114,8 +112,6 @@ def main():
         st, blocked = req('POST', '/api/automation/playbooks/pb_fin_3way_reconcile/run', {}, headers=sale_hdr)
         assert st == 200 and blocked['status'] == 'RBAC_BLOCKED' and blocked['ok'] is False
 
-        st, bgd_sess = req('POST', '/api/auth/session', {'userRole': 'bgd'})
-        bgd_hdr = {'x-omniops-session': bgd_sess['sessionToken']}
         st, allowed = req('POST', '/api/automation/playbooks/pb_exec_morning_brief/run', {}, headers=bgd_hdr)
         assert st == 200 and allowed['status'] == 'SUCCESS' and allowed['ok'] is True
         print('[PASS 4/6] RBAC MAT-KT-99 enforced on secret playbooks (Sale blocked, BGĐ allowed)')
@@ -136,7 +132,7 @@ def main():
         assert st == 200 and sync_res['ok'] and sync_res['itemsFetched'] > 0
         print('[PASS 6/6] 14 Enterprise Connectors (Zalo/Website-CRM/GHTK/XML-NAS/Teams) sync OK')
 
-        print('\n=== ALL 6/6 OMNIOPS v5.0 ENTERPRISE TESTS PASSED ===')
+        print('\n=== ALL 6/6 OMNIOPS ENTERPRISE AUTOMATION TESTS PASSED ===')
     finally:
         proc.terminate()
         try:

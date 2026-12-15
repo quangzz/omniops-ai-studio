@@ -11,7 +11,7 @@ Kiểm thử E2E Toàn Diện OmniOps v5.1 (Gói A: Hardening P0 + Gói B: Tự 
    - Upload file Excel (.xlsx) xuất từ MISA AMIS (sinh file .xlsx thật bằng exceljs -> base64 -> ingest thành công)
    - MS Teams Webhook (Sandbox preview) + Quét hóa đơn XML thật trong thư mục NAS
 3. Gói C Data & Migrate:
-   - Kiểm tra 5 đầu việc mẫu tiếng Việt có dấu chuẩn Govi
+   - Kiểm tra 5 đầu việc mẫu tiếng Việt có dấu chuẩn OmniOps Enterprise
    - Chạy scripts/migrate_sqlite_to_postgres.js --dry-run quét đủ 29 bảng Enterprise (bao gồm local_ai_*, automation_*, amis_*)
 """
 
@@ -69,7 +69,7 @@ def generate_sample_xlsx_base64():
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('AMIS_Export');
     ws.addRow(['record_type','amis_code','web_sku','product_name','category','unit','warehouse_code','on_hand','reserved','sell_price_vnd','cost_price_vnd']);
-    ws.addRow(['STOCK','VT-XLSX-99','GV-DESK-XLSX','Bàn Giám Đốc Excel Test 2m2','Bàn lãnh đạo','Bộ','KHO-GELEXIMCO',22,2,14900000,8800000]);
+    ws.addRow(['STOCK','VT-XLSX-99','OPS-DEV-XLSX','Thiết Bị Hội Nghị Excel Test 4K','Thiết bị hội nghị','Bộ','KHO-TRUNG-TAM-HN',22,2,14900000,8800000]);
     const buf = await wb.xlsx.writeBuffer();
     process.stdout.write(Buffer.from(buf).toString('base64'));
     """
@@ -140,7 +140,7 @@ def main():
         st_wh_bad, _ = req('POST', '/api/automation/webhooks/website', {'customer': 'Fake'})
         assert st_wh_bad == 401, f'Webhook thiếu chữ ký phải 401, nhận {st_wh_bad}'
 
-        payload_obj = {'customer': 'Công ty B2B Govi', 'qty': 30}
+        payload_obj = {'customer': 'Công ty B2B OmniOps', 'qty': 30}
         raw_bytes = json.dumps(payload_obj).encode('utf-8')
         sig = 'sha256=' + hmac.new(WEBHOOK_SECRET.encode('utf-8'), raw_bytes, hashlib.sha256).hexdigest()
         r = urllib.request.Request(
@@ -169,20 +169,20 @@ def main():
             'xlsxBase64': xlsx_b64,
         }, headers=bgd_hdr)
         assert st_xlsx == 200 and xlsx_res['ok'] and xlsx_res['summary']['method'] == 'MANUAL_XLSX_UPLOAD'
-        assert any(i['sku'] == 'GV-DESK-XLSX' for i in xlsx_res['overview']['inventory'])
-        print('[PASS 4/6] Real Excel (.xlsx) MISA AMIS upload & ACID sync (GV-DESK-XLSX) OK')
+        assert any(i['sku'] == 'OPS-DEV-XLSX' for i in xlsx_res['overview']['inventory'])
+        print('[PASS 4/6] Real Excel (.xlsx) MISA AMIS upload & ACID sync (OPS-DEV-XLSX) OK')
 
-        # 5. MS Teams Webhook & Govi Vietnamese diacritics tasks
+        # 5. MS Teams Webhook & OmniOps Vietnamese diacritics tasks
         st_teams, teams_res = req('POST', '/api/connectors/notify', {
             'channels': ['msteams_office365'],
-            'title': 'Cảnh báo Tự động hóa Govi',
-            'message': 'Đã đồng bộ xong tồn kho Geleximco.',
+            'title': 'Cảnh báo Tự động hóa OmniOps',
+            'message': 'Đã đồng bộ xong tồn Kho Trung tâm Hà Nội.',
         }, headers=bgd_hdr)
         assert st_teams == 200 and teams_res['ok'] and teams_res['deliveries'][0]['channel'] == 'msteams_office365'
 
         st_ds, ds = req('GET', '/api/dataset/summary')
         assert st_ds == 200 and any('Đối soát' in t['ten_viec'] for t in ds['tasks']), 'Đầu việc chưa có dấu tiếng Việt chuẩn'
-        print('[PASS 5/6] MS Teams MessageCard Connector & Govi Vietnamese Tasks OK')
+        print('[PASS 5/6] MS Teams MessageCard Connector & OmniOps Vietnamese Tasks OK')
 
         # 6. Script Migrate PostgreSQL --dry-run quét đủ các bảng v5.1
         mig_env = os.environ.copy()

@@ -453,7 +453,7 @@ export function classifyPromptSecurity(prompt = '', userRole = 'sale') {
   if (secretSignals.some((k) => norm.includes(k)) || ['bgd', 'ke_toan'].includes(userRole)) {
     return 'SECRET';
   }
-  const internalSignals = ['tồn kho', 'ton kho', 'đơn hàng', 'don hang', 'geleximco', 'vạn phúc', 'bom', 'po ', 'sop', 'qt-'];
+  const internalSignals = ['tồn kho', 'ton kho', 'đơn hàng', 'don hang', 'kho trung tâm', 'kho chi nhánh', 'bom', 'po ', 'sop', 'qt-'];
   if (internalSignals.some((k) => norm.includes(k))) {
     return 'INTERNAL';
   }
@@ -635,7 +635,7 @@ export async function callLocalEmbedding(text) {
 export async function testLocalAiInference({ nodeId = '', tier = 'fast', prompt = '' } = {}) {
   const cleanPrompt =
     String(prompt || '').trim() ||
-    'Hãy trả lời ngắn gọn 2 câu bằng tiếng Việt: xác nhận máy chủ AI nội bộ đã sẵn sàng hỗ trợ các phòng ban tại Govi.';
+    'Hãy trả lời ngắn gọn 2 câu bằng tiếng Việt: xác nhận máy chủ AI nội bộ đã sẵn sàng hỗ trợ các phòng ban trên OmniOps.';
 
   const res = await callLocalChatCompletion({
     nodeId,
@@ -670,6 +670,6 @@ export async function testLocalAiInference({ nodeId = '', tier = 'fast', prompt 
     blockedCloudByAirGap: res.blockedCloudByAirGap,
     warning: res.reason,
     content:
-      'Máy chủ AI LAN cấu hình chưa phản hồi tại thời điểm kiểm thử (có thể đang chạy ngoài mạng văn phòng Govi). Hệ thống đã kích hoạt lớp Air-Gapped Fallback nội bộ và đảm bảo 0% dữ liệu nhạy cảm bị gửi ra Cloud bên ngoài.',
+      'Máy chủ AI LAN cấu hình chưa phản hồi tại thời điểm kiểm thử (có thể đang chạy ngoài mạng nội bộ văn phòng). Hệ thống đã kích hoạt lớp Air-Gapped Fallback nội bộ và đảm bảo 0% dữ liệu nhạy cảm bị gửi ra Cloud bên ngoài.',
   };
 }

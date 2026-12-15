@@ -77,7 +77,7 @@ export function AdminUsersEditor({ onNotice }: AdminUsersEditorProps) {
   }
 
   async function handleQuickResetPw(user: AuthUser) {
-    const nextPw = window.prompt(`Nhập mật khẩu mới (>= 6 ký tự) cho ${user.email}:`, 'Govi@2026');
+    const nextPw = window.prompt(`Nhập mật khẩu mới (>= 6 ký tự) cho ${user.email}:`, 'OmniOps@2026');
     if (!nextPw) return;
     await handlePatch(user, { password: nextPw.trim() });
   }
@@ -150,7 +150,7 @@ export function AdminUsersEditor({ onNotice }: AdminUsersEditorProps) {
         </div>
 
         <form onSubmit={handleCreate} className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (vd: sale2@govi.vn)" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white md:col-span-3" />
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (vd: sale2@omniops.vn)" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white md:col-span-3" />
           <input type="text" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Họ tên & Chức danh" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white md:col-span-3" />
           <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mật khẩu (>=6 ký tự)" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white md:col-span-2" />
           <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white md:col-span-2">

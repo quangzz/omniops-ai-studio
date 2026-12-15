@@ -186,7 +186,7 @@ export function Sidebar({
               {studioTitle}
             </div>
             <div className={`truncate text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Automation &amp; ERP v5.1
+              SaaS ERP &amp; AI v5.2
             </div>
           </div>
         </button>

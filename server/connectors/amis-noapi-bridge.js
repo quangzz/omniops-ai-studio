@@ -21,33 +21,33 @@ export const AMIS_WATCH_INBOX_DIR = path.join(DATA_DIR, 'amis_watch_inbox');
 export const AMIS_WATCH_PROCESSED_DIR = path.join(DATA_DIR, 'amis_watch_processed');
 export const AMIS_WATCH_FAILED_DIR = path.join(DATA_DIR, 'amis_watch_failed');
 
-// Bộ dữ liệu mẫu sát thực tế ngành Nội thất Văn phòng (Tổng kho Geleximco & Showroom Nguyễn Khang)
-const DEFAULT_FURNITURE_WAREHOUSES = [
+// Bộ dữ liệu mẫu trung lập chuẩn Doanh nghiệp SME đa ngành (Kho Trung tâm Hà Nội & Kho Chi nhánh TP.HCM)
+const DEFAULT_AMIS_WAREHOUSES = [
   {
-    id: 'wh_geleximco',
-    code: 'KHO-GELEXIMCO',
-    name: 'Tổng kho Miền Bắc — Geleximco Lê Trọng Tấn',
+    id: 'wh_hub_north',
+    code: 'KHO-TRUNG-TAM-HN',
+    name: 'Kho Trung tâm Miền Bắc — Hà Nội',
     type: 'MAIN',
-    address: 'D4/NV3, 44-45 KĐT Geleximco, Lê Trọng Tấn, Hà Đông, Hà Nội',
+    address: 'KCN Nam Thăng Long, Bắc Từ Liêm, Hà Nội',
   },
   {
-    id: 'wh_nguyen_khang',
-    code: 'SR-NGUYEN-KHANG',
-    name: 'Showroom Trưng bày — Số 5 Nguyễn Khang',
-    type: 'SHOWROOM',
-    address: 'Số 5 Nguyễn Khang, Trung Hòa, Cầu Giấy, Hà Nội',
+    id: 'wh_hub_south',
+    code: 'KHO-CHI-NHANH-HCM',
+    name: 'Kho Chi nhánh Miền Nam — TP.HCM',
+    type: 'BRANCH',
+    address: 'Khu Công nghệ cao, TP. Thủ Đức, TP.HCM',
   },
 ];
 
 const SAMPLE_AMIS_EXPORT_ROWS = [
   {
     record_type: 'STOCK',
-    amis_code: 'VT-ERG-PRO01',
-    web_sku: 'GV-CHAIR-ERG01',
-    product_name: 'Ghế Công Thái Học Ergonomic Lưới Đen Pro (Tựa đầu 3D)',
-    category: 'Ghế công thái học',
-    unit: 'Chiếc',
-    warehouse_code: 'KHO-GELEXIMCO',
+    amis_code: 'VT-OPS-PRO01',
+    web_sku: 'OPS-DEV-PRO01',
+    product_name: 'Bộ Thiết Bị Hội Nghị Truyền Hình AI 4K Pro',
+    category: 'Thiết bị hội nghị',
+    unit: 'Bộ',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     on_hand: 48,
     reserved: 6,
     sell_price_vnd: 4650000,
@@ -55,25 +55,25 @@ const SAMPLE_AMIS_EXPORT_ROWS = [
   },
   {
     record_type: 'STOCK',
-    amis_code: 'VT-ERG-PRO01',
-    web_sku: 'GV-CHAIR-ERG01',
-    product_name: 'Ghế Công Thái Học Ergonomic Lưới Đen Pro (Tựa đầu 3D)',
-    category: 'Ghế công thái học',
-    unit: 'Chiếc',
-    warehouse_code: 'SR-NGUYEN-KHANG',
-    on_hand: 9,
-    reserved: 1,
+    amis_code: 'VT-OPS-PRO01',
+    web_sku: 'OPS-DEV-PRO01',
+    product_name: 'Bộ Thiết Bị Hội Nghị Truyền Hình AI 4K Pro',
+    category: 'Thiết bị hội nghị',
+    unit: 'Bộ',
+    warehouse_code: 'KHO-CHI-NHANH-HCM',
+    on_hand: 15,
+    reserved: 2,
     sell_price_vnd: 4650000,
     cost_price_vnd: 2790000,
   },
   {
     record_type: 'STOCK',
-    amis_code: 'VT-DESK-SM14',
-    web_sku: 'GV-DESK-SMART14',
-    product_name: 'Bàn Nâng Hạ Thông Minh SmartDesk 1m4 (2 Motor Chống Va Chạm)',
-    category: 'Bàn nâng hạ thông minh',
+    amis_code: 'VT-OPS-POS14',
+    web_sku: 'OPS-POS-SM14',
+    product_name: 'Máy Bán Hàng Cảm Ứng Thông Minh Dual-Screen POS14',
+    category: 'Thiết bị bán lẻ POS',
     unit: 'Bộ',
-    warehouse_code: 'KHO-GELEXIMCO',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     on_hand: 34,
     reserved: 4,
     sell_price_vnd: 6890000,
@@ -81,12 +81,12 @@ const SAMPLE_AMIS_EXPORT_ROWS = [
   },
   {
     record_type: 'STOCK',
-    amis_code: 'VT-EXEC-LUX20',
-    web_sku: 'GV-EXEC-LUX20',
-    product_name: 'Bàn Giám Đốc Hiện Đại Luxury 2m0 Kèm Tủ Phụ',
-    category: 'Bàn lãnh đạo',
+    amis_code: 'VT-OPS-EDGE20',
+    web_sku: 'OPS-SRV-EDGE20',
+    product_name: 'Thiết Bị Gateway IoT & Edge Server Mini 2026',
+    category: 'Hạ tầng mạng & Edge',
     unit: 'Bộ',
-    warehouse_code: 'KHO-GELEXIMCO',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     on_hand: 14,
     reserved: 2,
     sell_price_vnd: 12900000,
@@ -94,12 +94,12 @@ const SAMPLE_AMIS_EXPORT_ROWS = [
   },
   {
     record_type: 'STOCK',
-    amis_code: 'VT-CONF-360',
-    web_sku: 'GV-MEET-3M6',
-    product_name: 'Bàn Họp Văn Phòng Cao Cấp 3m6 Tích Hợp Hộp Điện Âm',
-    category: 'Bàn họp dự án',
-    unit: 'Bộ',
-    warehouse_code: 'KHO-GELEXIMCO',
+    amis_code: 'VT-OPS-KIT360',
+    web_sku: 'OPS-KIT-B2B360',
+    product_name: 'Gói Giải Pháp Văn Phòng Số All-in-One (Bộ 5 Thiết Bị)',
+    category: 'Giải pháp dự án B2B',
+    unit: 'Gói',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     on_hand: 11,
     reserved: 3,
     sell_price_vnd: 15500000,
@@ -108,16 +108,16 @@ const SAMPLE_AMIS_EXPORT_ROWS = [
   {
     record_type: 'ORDER',
     order_no: 'AMIS-SO-261201',
-    customer_code: 'KH-B2B-CMC',
-    customer_name: 'Công ty Công nghệ CMC — Văn phòng Cầu Giấy',
+    customer_code: 'KH-B2B-MK01',
+    customer_name: 'Công ty TNHH Giải Pháp Số Minh Khôi',
     customer_phone: '0904882190',
-    customer_address: 'Tòa nhà CMC, Duy Tân, Cầu Giấy, Hà Nội',
+    customer_address: 'Tòa nhà TechHub, Duy Tân, Cầu Giấy, Hà Nội',
     tier: 'B2B_PROJECT',
-    web_sku: 'GV-CHAIR-ERG01',
-    product_name: 'Ghế Công Thái Học Ergonomic Lưới Đen Pro (Tựa đầu 3D)',
+    web_sku: 'OPS-DEV-PRO01',
+    product_name: 'Bộ Thiết Bị Hội Nghị Truyền Hình AI 4K Pro',
     qty: 20,
     unit_price_vnd: 4650000,
-    warehouse_code: 'KHO-GELEXIMCO',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     order_stage: 'WAREHOUSE_DISPATCHED',
   },
   {
@@ -126,28 +126,28 @@ const SAMPLE_AMIS_EXPORT_ROWS = [
     customer_code: 'KH-B2C-MINH',
     customer_name: 'Anh Trần Hoàng Minh',
     customer_phone: '0912345678',
-    customer_address: 'Chung cư Vinhomes Smart City, Tây Mỗ, Hà Nội',
+    customer_address: 'KĐT Vinhomes Smart City, Nam Từ Liêm, Hà Nội',
     tier: 'RETAIL',
-    web_sku: 'GV-DESK-SMART14',
-    product_name: 'Bàn Nâng Hạ Thông Minh SmartDesk 1m4 (2 Motor Chống Va Chạm)',
+    web_sku: 'OPS-POS-SM14',
+    product_name: 'Máy Bán Hàng Cảm Ứng Thông Minh Dual-Screen POS14',
     qty: 1,
     unit_price_vnd: 6890000,
-    warehouse_code: 'KHO-GELEXIMCO',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     order_stage: 'WARRANTY_ACTIVATED',
   },
   {
     record_type: 'ORDER',
     order_no: 'AMIS-SO-261203',
-    customer_code: 'KH-B2B-FPT',
-    customer_name: 'Khối Văn phòng Dự án Hòa Lạc',
+    customer_code: 'KH-B2B-HLT',
+    customer_name: 'Tập đoàn Công nghệ Hòa Lạc Tech',
     customer_phone: '0988776655',
     customer_address: 'Khu Công nghệ cao Hòa Lạc, Hà Nội',
     tier: 'B2B_PROJECT',
-    web_sku: 'GV-MEET-3M6',
-    product_name: 'Bàn Họp Văn Phòng Cao Cấp 3m6 Tích Hợp Hộp Điện Âm',
+    web_sku: 'OPS-KIT-B2B360',
+    product_name: 'Gói Giải Pháp Văn Phòng Số All-in-One (Bộ 5 Thiết Bị)',
     qty: 3,
     unit_price_vnd: 15500000,
-    warehouse_code: 'KHO-GELEXIMCO',
+    warehouse_code: 'KHO-TRUNG-TAM-HN',
     order_stage: 'ORDER_CONFIRMED',
   },
 ];
@@ -205,14 +205,14 @@ export function initAmisBridgeSchema() {
     CREATE INDEX IF NOT EXISTS idx_zns_order ON customer_zns_outbox (order_no);
   `);
 
-  // Đảm bảo 2 kho nội thất mẫu tồn tại trong bảng warehouses của ERP
+  // Đảm bảo 2 kho trung tâm mẫu tồn tại trong bảng warehouses của ERP
   const now = new Date().toISOString();
   const upsertWh = db.prepare(`
     INSERT INTO warehouses (id, code, name, warehouse_type, address, is_default, active, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)
     ON CONFLICT(code) DO UPDATE SET name = excluded.name, address = excluded.address, updated_at = excluded.updated_at
   `);
-  for (const wh of DEFAULT_FURNITURE_WAREHOUSES) {
+  for (const wh of DEFAULT_AMIS_WAREHOUSES) {
     upsertWh.run(wh.id, wh.code, wh.name, wh.type, wh.address, now, now);
   }
 
@@ -222,7 +222,7 @@ export function initAmisBridgeSchema() {
     ingestAmisRecords(SAMPLE_AMIS_EXPORT_ROWS, {
       method: 'INITIAL_SEED',
       sourceLabel: 'amis_export_kho_khachhang_mau.csv',
-      preSteps: ['Khởi tạo dữ liệu mẫu Nội thất Văn phòng (Tổng kho Geleximco & Showroom Nguyễn Khang)'],
+      preSteps: ['Khởi tạo dữ liệu mẫu Doanh nghiệp đa chi nhánh (Kho Trung tâm Hà Nội & Kho Chi nhánh TP.HCM)'],
     });
   }
 
@@ -251,7 +251,7 @@ function buildZnsNotification({ orderNo, customerName, customerPhone, productNam
       templateCode: 'ZNS_OUTBOUND_DELIVERY_02',
       warrantyCode: '',
       installerContact,
-      title: 'Đơn hàng nội thất đã xuất Tổng kho & đang giao lắp',
+      title: 'Đơn hàng đã xuất Tổng kho & đang giao lắp',
       body: `Xin chào ${customerName}, đơn hàng ${orderNo} (${qty}x ${productName}) vừa xuất từ ${warehouseName}. Kỹ thuật viên sẽ liên hệ trước 30 phút để giao & lắp đặt tận nơi (${installerContact}).`,
     };
   }
@@ -291,7 +291,7 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
     const summary = withTransaction((db) => {
       const whRows = db.prepare('SELECT id, code, name FROM warehouses').all();
       const whByCode = new Map(whRows.map((w) => [w.code.toUpperCase(), w]));
-      const fallbackWh = whByCode.get('KHO-GELEXIMCO') || whRows[0];
+      const fallbackWh = whByCode.get('KHO-TRUNG-TAM-HN') || whRows[0];
 
       let skusSynced = 0;
       let customersSynced = 0;
@@ -367,7 +367,7 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
 
       for (const raw of rows) {
         const type = String(raw.record_type || (raw.order_no ? 'ORDER' : 'STOCK')).trim().toUpperCase();
-        const wh = whByCode.get(String(raw.warehouse_code || 'KHO-GELEXIMCO').trim().toUpperCase()) || fallbackWh;
+        const wh = whByCode.get(String(raw.warehouse_code || 'KHO-TRUNG-TAM-HN').trim().toUpperCase()) || fallbackWh;
 
         if (type === 'STOCK') {
           const sku = String(raw.web_sku || raw.sku || raw.amis_code || '').trim().toUpperCase();
@@ -384,7 +384,7 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
             sku,
             amisCode,
             name,
-            String(raw.category || 'Nội thất văn phòng').trim(),
+            String(raw.category || 'Thiết bị doanh nghiệp').trim(),
             String(raw.unit || 'Chiếc').trim(),
             sellPrice,
             costPrice,
@@ -403,7 +403,7 @@ export function ingestAmisRecords(rows, { method = 'WATCH_FOLDER_CSV', sourceLab
           const custPhone = String(raw.customer_phone || '0900000000').trim();
           const custAddr = String(raw.customer_address || 'Hà Nội').trim();
           const tier = String(raw.tier || 'RETAIL').trim().toUpperCase();
-          const sku = String(raw.web_sku || raw.sku || 'GV-CHAIR-ERG01').trim().toUpperCase();
+          const sku = String(raw.web_sku || raw.sku || 'OPS-DEV-PRO01').trim().toUpperCase();
           const prodName = String(raw.product_name || sku).trim();
           const qty = Math.max(1, Number(raw.qty || 1));
           const unitPrice = Math.max(0, Number(raw.unit_price_vnd || 0));
@@ -644,22 +644,22 @@ export function generateSampleAmisExportCsv({ bumpStockAndNewOrder = false } = {
 
   const rows = SAMPLE_AMIS_EXPORT_ROWS.map((r) => ({ ...r }));
   if (bumpStockAndNewOrder) {
-    // Mô phỏng Kho Geleximco vừa nhập thêm ghế Ergonomic & phát sinh đơn hàng mới tinh từ AMIS
+    // Mô phỏng Kho Trung tâm HN vừa nhập thêm thiết bị & phát sinh đơn hàng mới tinh từ AMIS
     rows[0].on_hand = 65;
     const suffix = String(Date.now()).slice(-4);
     rows.push({
       record_type: 'ORDER',
       order_no: `AMIS-SO-${suffix}`,
       customer_code: `KH-B2B-${suffix}`,
-      customer_name: `Công ty Thiết kế Kiến trúc Đông Đô (#${suffix})`,
+      customer_name: `Công ty TNHH Giải Pháp Hạ Tầng Đông Đô (#${suffix})`,
       customer_phone: '0936889900',
       customer_address: 'Lê Văn Lương, Thanh Xuân, Hà Nội',
       tier: 'B2B_PROJECT',
-      web_sku: 'GV-CHAIR-ERG01',
-      product_name: 'Ghế Công Thái Học Ergonomic Lưới Đen Pro (Tựa đầu 3D)',
+      web_sku: 'OPS-DEV-PRO01',
+      product_name: 'Bộ Thiết Bị Hội Nghị Truyền Hình AI 4K Pro',
       qty: 12,
       unit_price_vnd: 4650000,
-      warehouse_code: 'KHO-GELEXIMCO',
+      warehouse_code: 'KHO-TRUNG-TAM-HN',
       order_stage: 'WAREHOUSE_DISPATCHED',
     });
   }
@@ -880,10 +880,10 @@ export function simulateOrderStageTransition({ orderNo, nextStage }) {
     orderNo: cleanOrderNo,
     customerName: order.customer_name,
     customerPhone: order.customer_phone || '0912345678',
-    productName: line?.product_name || 'Nội thất văn phòng',
+    productName: line?.product_name || 'Thiết bị doanh nghiệp',
     qty: line?.qty || 1,
     stage: cleanStage,
-    warehouseName: order.warehouse_name || 'Tổng kho Geleximco',
+    warehouseName: order.warehouse_name || 'Kho Trung tâm Miền Bắc — Hà Nội',
   });
 
   const erpStatus = cleanStage === 'ORDER_CONFIRMED' ? 'CONFIRMED' : 'FULFILLED';
@@ -923,7 +923,7 @@ export function simulateOrderStageTransition({ orderNo, nextStage }) {
     zns.title,
     zns.body,
     zns.warrantyCode,
-    order.warehouse_name || 'Tổng kho Geleximco',
+    order.warehouse_name || 'Kho Trung tâm Miền Bắc — Hà Nội',
     zns.installerContact,
     now
   );
@@ -987,7 +987,7 @@ export function resetAmisBridgeDemoData() {
     );
 
     db.prepare(
-      `DELETE FROM customers WHERE channel = 'MISA_AMIS' AND code NOT IN ('KH-B2B-CMC', 'KH-B2C-MINH', 'KH-B2B-FPT')`
+      `DELETE FROM customers WHERE channel = 'MISA_AMIS' AND code NOT IN ('KH-B2B-MK01', 'KH-B2C-MINH', 'KH-B2B-HLT')`
     ).run();
 
     db.prepare('DELETE FROM customer_zns_outbox').run();
@@ -996,7 +996,7 @@ export function resetAmisBridgeDemoData() {
 
   return ingestAmisRecords(SAMPLE_AMIS_EXPORT_ROWS, {
     method: 'DEMO_RESET',
-    sourceLabel: 'Khôi phục dữ liệu mẫu gốc (Geleximco & Nguyễn Khang)',
+    sourceLabel: 'Khôi phục dữ liệu mẫu gốc (Kho HN & Kho TP.HCM)',
     preSteps: ['Đã dọn sạch các đơn hàng thử nghiệm phát sinh & khôi phục tồn kho mẫu chuẩn ban đầu'],
   });
 }
@@ -1096,7 +1096,7 @@ export function answerCustomerFromAmisCache({ question, viewerRole = 'end_user' 
         answerMarkdown:
           `### Kết quả Tra cứu Hành trình Đơn hàng & Bảo hành Điện tử (Đồng bộ từ MISA AMIS)\n` +
           `- **Mã đơn hàng:** \`${orderRow.order_no}\` · **Khách hàng:** ${displayCustomerName} (\`${displayPhone}\`)\n` +
-          `- **Kho xuất:** ${orderRow.warehouse_name || 'Tổng kho Geleximco'} → **Khu vực giao lắp:** ${displayAddress}\n` +
+          `- **Kho xuất:** ${orderRow.warehouse_name || 'Kho Trung tâm Miền Bắc — Hà Nội'} → **Khu vực giao lắp:** ${displayAddress}\n` +
           `- **Trạng thái hiện tại:** **${latestZns ? latestZns.message_title : orderRow.status}**\n` +
           (latestZns?.warranty_code ? `- **Mã Bảo hành Điện tử (36 tháng):** \`${latestZns.warranty_code}\`\n` : '') +
           (latestZns?.installer_contact ? `- **Liên hệ kỹ thuật lắp đặt:** ${latestZns.installer_contact}\n` : '') +
@@ -1117,16 +1117,16 @@ export function answerCustomerFromAmisCache({ question, viewerRole = 'end_user' 
        FROM inventory_balances ib
        JOIN products p ON p.sku = ib.sku
        JOIN warehouses w ON w.id = ib.warehouse_id
-       WHERE w.code IN ('KHO-GELEXIMCO', 'SR-NGUYEN-KHANG')
+       WHERE w.code IN ('KHO-TRUNG-TAM-HN', 'KHO-CHI-NHANH-HCM')
        ORDER BY p.sell_price_vnd ASC`
     )
     .all();
 
   const keywords = [
-    { kw: ['ghe', 'cong thai hoc', 'ergonomic', 'luoi', 'xoay'], match: 'ghe' },
-    { kw: ['nang ha', 'smartdesk', 'thong minh'], match: 'nang ha' },
-    { kw: ['giam doc', 'lanh dao', 'luxury'], match: 'giam doc' },
-    { kw: ['ban hop', '3m6'], match: 'ban hop' },
+    { kw: ['hoi nghi', 'truyen hinh', '4k', 'camera', 'pro01'], match: 'hoi nghi' },
+    { kw: ['pos', 'ban hang', 'cam ung', 'dual-screen', 'pos14'], match: 'pos' },
+    { kw: ['gateway', 'iot', 'edge', 'server'], match: 'gateway' },
+    { kw: ['van phong so', 'all-in-one', 'du an', 'goi giai phap'], match: 'van phong so' },
   ];
 
   const matchedTargets = keywords.filter((grp) => grp.kw.some((k) => qNorm.includes(k))).map((grp) => grp.match);
@@ -1166,18 +1166,18 @@ export function answerCustomerFromAmisCache({ question, viewerRole = 'end_user' 
   }
 
   const productList = [...grouped.values()];
-  const qtyAskMatch = qNorm.match(/(\d+)\s*(bo|chiec|cai|ghe|ban)/);
+  const qtyAskMatch = qNorm.match(/(\d+)\s*(bo|chiec|cai|goi|may|thiet bi)/);
   const requestedQty = qtyAskMatch ? Number(qtyAskMatch[1]) : null;
 
   const lines = productList.map((p) => {
     const whText = p.warehouses
-      .map((w) => `${w.warehouseCode === 'KHO-GELEXIMCO' ? 'Tổng kho Geleximco' : 'Showroom 5 Nguyễn Khang'}: **${w.available}** khả dụng`)
+      .map((w) => `${w.warehouseCode === 'KHO-TRUNG-TAM-HN' ? 'Kho Trung tâm Hà Nội' : 'Kho Chi nhánh TP.HCM'}: **${w.available}** khả dụng`)
       .join(' · ');
     const enoughNote =
       requestedQty !== null
         ? p.totalAvailable >= requestedQty
           ? ` → **Đủ hàng giao ngay (${requestedQty} sp)**`
-          : ` → Hiện sẵn **${p.totalAvailable}** sp (cần điều chuyển bổ sung ${requestedQty - p.totalAvailable} sp từ nhà máy)`
+          : ` → Hiện sẵn **${p.totalAvailable}** sp (cần điều chuyển bổ sung ${requestedQty - p.totalAvailable} sp từ kho tổng)`
         : '';
     const costNote =
       canViewCost && p.costPriceVnd
@@ -1194,7 +1194,7 @@ export function answerCustomerFromAmisCache({ question, viewerRole = 'end_user' 
     answerMarkdown:
       `### Tư vấn Tồn kho & Báo giá Thời gian thực (Nguồn: Cache SQLite đồng bộ từ MISA AMIS — 0% bịa số)\n` +
       lines.join('\n') +
-      `\n\n*Hỗ trợ giao & lắp đặt tận nơi tại Hà Nội từ Tổng kho Geleximco Lê Trọng Tấn, kích hoạt bảo hành điện tử 36 tháng qua Zalo ZNS ngay sau nghiệm thu.*`,
+      `\n\n*Hỗ trợ giao & triển khai tận nơi từ Kho Trung tâm Hà Nội / Chi nhánh TP.HCM, kích hoạt bảo hành điện tử 36 tháng qua Zalo ZNS ngay sau nghiệm thu.*`,
   };
 }
 
@@ -1210,7 +1210,7 @@ export function getAmisBridgeOverview() {
        FROM inventory_balances ib
        JOIN products p ON p.sku = ib.sku
        JOIN warehouses w ON w.id = ib.warehouse_id
-       WHERE w.code IN ('KHO-GELEXIMCO', 'SR-NGUYEN-KHANG')
+       WHERE w.code IN ('KHO-TRUNG-TAM-HN', 'KHO-CHI-NHANH-HCM')
        ORDER BY p.sku ASC, w.code ASC`
     )
     .all();

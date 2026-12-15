@@ -1,7 +1,7 @@
 /**
  * Quản lý Tài khoản Đa Người dùng & Phân cấp 3 Cấp Quyền (SUPERADMIN > ADMIN > STAFF) trên SQLite WAL:
  * - Tự động migrate thêm cột `admin_level` cho DB đang chạy mà không mất dữ liệu
- * - Seed sẵn đầy đủ tài khoản SuperAdmin, Admin Vận hành và 6 tài khoản Nhân viên các phòng ban Govi
+ * - Seed sẵn đầy đủ tài khoản SuperAdmin, Admin Vận hành và 6 tài khoản Nhân viên các phòng ban OmniOps (@omniops.vn)
  * - Chống leo thang đặc quyền (Anti-Privilege Escalation): Admin thường KHÔNG thể tạo/sửa/khóa/xóa Admin hoặc SuperAdmin
  */
 
@@ -63,54 +63,53 @@ export function ensureUsersSeeded() {
 
   const now = new Date().toISOString();
   const superAdminPass = process.env.ADMIN_DEFAULT_PASSWORD || 'Apero@2026';
-  const goviSuperPass = process.env.SUPERADMIN_GOVI_PASSWORD || 'SuperAdmin@2026';
-  const goviAdminPass = process.env.ADMIN_GOVI_PASSWORD || 'Admin@2026';
-  const staffPass = process.env.STAFF_DEFAULT_PASSWORD || 'Govi@2026';
-  const legacyDemoPass = process.env.DEMO_USER_PASSWORD || 'OmniOps@2026';
+  const orgSuperPass = process.env.SUPERADMIN_DEFAULT_PASSWORD || 'SuperAdmin@2026';
+  const orgAdminPass = process.env.ADMIN_OPS_PASSWORD || 'Admin@2026';
+  const staffPass = process.env.STAFF_DEFAULT_PASSWORD || 'OmniOps@2026';
 
   const defaultUsers = [
     // === CẤP 1: SUPERADMIN (Toàn quyền hệ thống, AI LAN, Connectors & Quản trị Admin) ===
     {
       id: 'usr_super_admin',
       email: 'quangsicmedia@gmail.com',
-      displayName: 'Phạm Phúc Quang (SuperAdmin · BGĐ)',
+      displayName: 'Phạm Phúc Quang (Founder · SuperAdmin)',
       password: superAdminPass,
       role: 'bgd',
       adminLevel: 'superadmin',
       provider: 'local',
     },
     {
-      id: 'usr_govi_superadmin',
-      email: 'superadmin@govi.vn',
-      displayName: 'Giám đốc Hệ thống Govi (SuperAdmin)',
-      password: goviSuperPass,
+      id: 'usr_omni_superadmin',
+      email: 'superadmin@omniops.vn',
+      displayName: 'Giám đốc Hệ thống (SuperAdmin)',
+      password: orgSuperPass,
       role: 'bgd',
       adminLevel: 'superadmin',
       provider: 'local',
     },
     // === CẤP 2: ADMIN (Quản trị vận hành, Playbooks, RAG & quản lý tài khoản Nhân viên) ===
     {
-      id: 'usr_govi_admin_ops',
-      email: 'admin@govi.vn',
+      id: 'usr_omni_admin_ops',
+      email: 'admin@omniops.vn',
       displayName: 'Trần Minh Quân (Admin Vận hành)',
-      password: goviAdminPass,
+      password: orgAdminPass,
       role: 'bgd',
       adminLevel: 'admin',
       provider: 'local',
     },
     {
-      id: 'usr_govi_admin_it',
-      email: 'admin.it@govi.vn',
+      id: 'usr_omni_admin_it',
+      email: 'admin.ops@omniops.vn',
       displayName: 'Nguyễn Hải Đăng (Admin Điều phối)',
-      password: goviAdminPass,
+      password: orgAdminPass,
       role: 'product_growth',
       adminLevel: 'admin',
       provider: 'local',
     },
-    // === CẤP 3: NHÂN VIÊN 6 PHÒNG BAN GOVI (STAFF) ===
+    // === CẤP 3: NHÂN VIÊN 6 PHÒNG BAN CHUẨN SAAS ENTERPRISE (STAFF) ===
     {
-      id: 'usr_govi_ketoan',
-      email: 'ketoan@govi.vn',
+      id: 'usr_omni_ketoan',
+      email: 'ketoan@omniops.vn',
       displayName: 'Nguyễn Lan Anh (Kế toán trưởng)',
       password: staffPass,
       role: 'ke_toan',
@@ -118,44 +117,44 @@ export function ensureUsersSeeded() {
       provider: 'local',
     },
     {
-      id: 'usr_govi_sale_b2b',
-      email: 'sale.b2b@govi.vn',
-      displayName: 'Lê Hoàng Nam (Kinh doanh B2B Dự án)',
+      id: 'usr_omni_sale_b2b',
+      email: 'sale.b2b@omniops.vn',
+      displayName: 'Lê Hoàng Nam (Kinh doanh B2B)',
       password: staffPass,
       role: 'sale',
       adminLevel: 'staff',
       provider: 'local',
     },
     {
-      id: 'usr_govi_sale_sr',
-      email: 'sale.showroom@govi.vn',
-      displayName: 'Phạm Thảo Linh (Sale Showroom Nguyễn Khang)',
+      id: 'usr_omni_sale_retail',
+      email: 'sale.retail@omniops.vn',
+      displayName: 'Phạm Thảo Linh (Kinh doanh Đa kênh)',
       password: staffPass,
       role: 'sale',
       adminLevel: 'staff',
       provider: 'local',
     },
     {
-      id: 'usr_govi_kho',
-      email: 'kho.geleximco@govi.vn',
-      displayName: 'Vũ Minh Tuấn (Thủ kho Tổng kho Geleximco)',
+      id: 'usr_omni_kho',
+      email: 'kho@omniops.vn',
+      displayName: 'Vũ Minh Tuấn (Quản lý Tổng kho)',
       password: staffPass,
       role: 'kho',
       adminLevel: 'staff',
       provider: 'local',
     },
     {
-      id: 'usr_govi_mkt',
-      email: 'marketing@govi.vn',
-      displayName: 'Đỗ Thu Hà (CSKH & Marketing Zalo ZNS)',
+      id: 'usr_omni_mkt',
+      email: 'marketing@omniops.vn',
+      displayName: 'Đỗ Thu Hà (CSKH & Marketing)',
       password: staffPass,
       role: 'marketing',
       adminLevel: 'staff',
       provider: 'local',
     },
     {
-      id: 'usr_govi_hcns',
-      email: 'hcns@govi.vn',
+      id: 'usr_omni_hcns',
+      email: 'hcns@omniops.vn',
       displayName: 'Bùi Ngọc Mai (HCNS & Quản trị SOP)',
       password: staffPass,
       role: 'product_growth',
@@ -167,7 +166,7 @@ export function ensureUsersSeeded() {
       id: 'usr_sale',
       email: 'sale@omniops.local',
       displayName: 'Nhân viên Sale (Demo RBAC)',
-      password: legacyDemoPass,
+      password: staffPass,
       role: 'sale',
       adminLevel: 'staff',
       provider: 'local',
